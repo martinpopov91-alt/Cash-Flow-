@@ -151,7 +151,7 @@ export function TrendsView({
               className="w-full h-52 min-w-[320px]"
             >
               <defs>
-                <linearGradient id="yaruSavingsFill" x1="0" y1="0" x2="0" y2="1">
+                <linearGradient id="savingsAreaFill" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#0E8420" stopOpacity="0.24" />
                   <stop offset="100%" stopColor="#0E8420" stopOpacity="0.0" />
                 </linearGradient>
@@ -178,7 +178,7 @@ export function TrendsView({
 
               {savingsChart.points.length > 1 && (
                 <>
-                  <path d={savingsChart.areaActual} fill="url(#yaruSavingsFill)" />
+                  <path d={savingsChart.areaActual} fill="url(#savingsAreaFill)" />
                   <path
                     d={savingsChart.lineBudget}
                     fill="none"

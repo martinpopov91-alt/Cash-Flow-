@@ -78,7 +78,7 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-[#F5F3F1] text-[#2B2929] dark:bg-[#1B1B1B] dark:text-[#EEEEEC] flex flex-col">
-      {/* GNOME Top System Panel (pinned across top on Desktop & Mobile) */}
+      {/* Top System Panel (pinned across top on Desktop & Mobile) */}
       <header className="sticky top-0 z-30 bg-[#1D1D1D] text-[#EEEEEC] border-b border-black/40 h-12 px-3 sm:px-5 flex items-center justify-between gap-4">
         {/* Zone 1: Brand & Active Activity */}
         <div className="flex items-center gap-3 min-w-0">
@@ -165,9 +165,9 @@ export function AppShell({
         </div>
       </header>
 
-      {/* Workspace Body: Ubuntu Left Dock + Main Window Area */}
+      {/* Workspace Body: Left Dock + Main Window Area */}
       <div className="flex-1 flex min-w-0">
-        {/* Ubuntu Left Dock (Desktop lg+) */}
+        {/* Left Dock (Desktop lg+) */}
         <aside className="hidden lg:flex lg:w-60 lg:flex-col lg:fixed lg:top-12 lg:bottom-0 lg:left-0 bg-[#231421] dark:bg-[#191218] text-[#EEEEEC] border-r border-black/30 z-20">
           <nav className="flex-1 px-2.5 py-4 space-y-1.5">
             {navItems.map((item) => {
@@ -298,7 +298,7 @@ export function AppShell({
         </div>
       )}
 
-      {/* Mobile Bottom Ubuntu Dock (compact <= 64px, keeping total sticky <= 15% VH) */}
+      {/* Mobile Bottom Dock (compact <= 64px, keeping total sticky <= 15% VH) */}
       <nav
         aria-label="Mobile navigation"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#1D1D1D]/95 text-[#EEEEEC] backdrop-blur-md border-t border-black/40 pb-safe"
@@ -337,7 +337,7 @@ export function AppShell({
             </span>
           </button>
 
-          {/* Center Thumb-Zone Ubuntu Orange Action */}
+          {/* Center Thumb-Zone Primary Action */}
           <div className="flex items-center justify-center">
             <button
               type="button"

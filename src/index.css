@@ -27,7 +27,7 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Yaru-styled subtle scrollbars */
+/* Subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

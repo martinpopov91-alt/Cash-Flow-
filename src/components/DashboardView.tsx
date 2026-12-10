@@ -32,15 +32,15 @@ interface DashboardViewProps {
   onOpenTransactions: () => void;
 }
 
-const YARU_CHART_PALETTE = [
-  '#E95420', // Ubuntu Orange
-  '#77216F', // Canonical Aubergine
-  '#0E8420', // Yaru Green
-  '#3584E4', // GNOME Blue
-  '#E99002', // Yaru Amber
-  '#9141AC', // Yaru Purple
+const CHART_PALETTE = [
+  '#E95420', // Warm Orange
+  '#77216F', // Deep Aubergine
+  '#0E8420', // Forest Green
+  '#3584E4', // Slate Blue
+  '#E99002', // Amber
+  '#9141AC', // Plum Purple
   '#5E5C64', // Warm Slate
-  '#C7162B', // Yaru Crimson
+  '#C7162B', // Crimson
 ];
 
 export function DashboardView({
@@ -155,7 +155,7 @@ export function DashboardView({
       slices: top.map((entry, idx) => ({
         ...entry,
         percent: total > 0 ? Math.round((entry.value / total) * 100) : 0,
-        color: YARU_CHART_PALETTE[idx % YARU_CHART_PALETTE.length],
+        color: CHART_PALETTE[idx % CHART_PALETTE.length],
       })),
     };
   }, [month.items, lang, spendingMode, spendingGrouping]);
@@ -203,7 +203,7 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
-      {/* 4-column Yaru KPI Window Cards */}
+      {/* 4-column KPI Window Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {/* Income */}
         <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-5">
@@ -300,7 +300,7 @@ export function DashboardView({
         </div>
       </section>
 
-      {/* Main Charts Row: GNOME HeaderBar Window Cards */}
+      {/* Main Charts Row: Window Cards */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Budget vs Actual Window */}
         <div className="lg:col-span-7 bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl overflow-hidden flex flex-col">

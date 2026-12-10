@@ -150,7 +150,7 @@ export function LedgerView({
         className={`bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl overflow-hidden flex flex-col justify-between ${spanClass}`}
       >
         <div>
-          {/* GNOME HeaderBar */}
+          {/* Window HeaderBar */}
           <div className="bg-[#F7F6F5] dark:bg-[#242424] px-4 sm:px-5 py-3 border-b border-[#DEDAD6] dark:border-[#3D3D3D] flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h3 className="font-display text-sm font-bold truncate">

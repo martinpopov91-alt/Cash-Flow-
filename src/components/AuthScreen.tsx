@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { AuthFlowStatus, Language, ThemeMode } from '../types/budget';
 import { TRANSLATIONS } from '../i18n/translations';
-import { UbuntuCircleMark } from './UbuntuSplashScreen';
+import { CashFlowBrandMark } from './SplashScreen';
 
 interface AuthScreenProps {
   lang: Language;
@@ -53,7 +53,7 @@ function GoogleMark() {
   );
 }
 
-function formatGnomeClock(date: Date, lang: Language): string {
+function formatTopBarClock(date: Date, lang: Language): string {
   return new Intl.DateTimeFormat(lang === 'bg' ? 'bg-BG' : 'en-US', {
     month: 'short',
     day: 'numeric',
@@ -75,12 +75,12 @@ export function AuthScreen({
   onToggleTheme,
 }: AuthScreenProps) {
   const t = TRANSLATIONS[lang];
-  const [clockLabel, setClockLabel] = useState(() => formatGnomeClock(new Date(), lang));
+  const [clockLabel, setClockLabel] = useState(() => formatTopBarClock(new Date(), lang));
 
   useEffect(() => {
-    setClockLabel(formatGnomeClock(new Date(), lang));
+    setClockLabel(formatTopBarClock(new Date(), lang));
     const timer = window.setInterval(() => {
-      setClockLabel(formatGnomeClock(new Date(), lang));
+      setClockLabel(formatTopBarClock(new Date(), lang));
     }, 30_000);
     return () => window.clearInterval(timer);
   }, [lang]);
@@ -138,10 +138,10 @@ export function AuthScreen({
 
   return (
     <div className="min-h-screen bg-[#F5F3F1] dark:bg-[#1B1B1B] text-[#2B2929] dark:text-[#EEEEEC] flex flex-col">
-      {/* GNOME Top System Panel */}
+      {/* Top System Panel */}
       <header className="w-full bg-[#1D1D1D] text-[#EEEEEC] border-b border-black/40 h-12 px-4 sm:px-8 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5 shrink-0">
-          <UbuntuCircleMark className="w-5 h-5" />
+          <CashFlowBrandMark className="w-5 h-5" />
           <span className="font-display text-sm font-bold tracking-tight whitespace-nowrap">
             {t.brand}
           </span>
@@ -181,9 +181,9 @@ export function AuthScreen({
       {/* Main Content Split */}
       <main className="flex-1 flex items-center justify-center px-4 sm:px-8 py-8 sm:py-10">
         <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Left: Canonical Aubergine Ubuntu Splash Panel */}
+          {/* Left: Aubergine Brand Overview Panel */}
           <section className="lg:col-span-7 relative rounded-xl overflow-hidden bg-gradient-to-br from-[#4D123B] via-[#2C001E] to-[#170612] text-white border border-[#3B1730] p-7 sm:p-9 flex flex-col justify-between">
-            {/* Subtle Ubuntu Geometric Ring Backdrop */}
+            {/* Subtle Geometric Ring Backdrop */}
             <svg
               className="absolute -right-24 -bottom-24 w-80 h-80 text-white/6 pointer-events-none"
               viewBox="0 0 200 200"
@@ -197,13 +197,13 @@ export function AuthScreen({
 
             <div className="relative z-10">
               <div className="flex items-center gap-3 mb-6">
-                <UbuntuCircleMark className="w-10 h-10 shrink-0" />
+                <CashFlowBrandMark className="w-10 h-10 shrink-0" />
                 <div className="min-w-0">
                   <p className="font-display text-base font-bold tracking-tight leading-none">
                     {t.brand}
                   </p>
                   <p className="text-xs text-[#DFC4D4] mt-1">
-                    {t.authUbuntuEdition} · {t.brandSubtitle} · EUR
+                    {t.brandSubtitle} · EUR
                   </p>
                 </div>
               </div>
@@ -237,7 +237,7 @@ export function AuthScreen({
             </div>
           </section>
 
-          {/* Right: Yaru GDM Sign-In Window Card */}
+          {/* Right: Sign-In Window Card */}
           <section className="lg:col-span-5 bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl overflow-hidden flex flex-col">
             <div className="bg-[#F2F0EE] dark:bg-[#242424] border-b border-[#DEDAD6] dark:border-[#3D3D3D] px-6 py-3.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -425,8 +425,6 @@ export function AuthScreen({
       {/* Quiet Footer */}
       <footer className="px-4 sm:px-8 py-4 border-t border-[#DEDAD6]/70 dark:border-[#2F2F2F] text-center text-xs text-[#5E5C64] dark:text-[#9A9996]">
         <span>{t.brand}</span>
-        <span aria-hidden="true"> · </span>
-        <span>{t.authUbuntuEdition}</span>
         <span aria-hidden="true"> · </span>
         <span>EUR</span>
         <span aria-hidden="true"> · </span>

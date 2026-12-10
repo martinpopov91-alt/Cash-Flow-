@@ -14,7 +14,7 @@ import { QuickEntrySheet } from './components/QuickEntrySheet';
 import { AddItemModal } from './components/AddItemModal';
 import { SideLogView } from './components/SideLogView';
 import { TransactionsView } from './components/TransactionsView';
-import { UbuntuSplashScreen } from './components/UbuntuSplashScreen';
+import { SplashScreen } from './components/SplashScreen';
 
 export default function App() {
   const {
@@ -87,7 +87,7 @@ export default function App() {
 
   if (!authReady || (user && !monthsLoaded && !settings)) {
     return (
-      <UbuntuSplashScreen
+      <SplashScreen
         lang={activeLanguage}
         status={user ? 'verifying' : authStatus}
       />
