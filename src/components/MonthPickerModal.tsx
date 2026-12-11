@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { Language, MonthlyBudget } from '../types/budget';
 import { MONTH_SHORT, TRANSLATIONS } from '../i18n/translations';
@@ -20,9 +20,16 @@ export function MonthPickerModal({
   onSelectMonth,
   onClose,
 }: MonthPickerModalProps) {
-  const initialYear = Number(selectedMonthKey.split('-')[0]) || 2026;
+  const initialYear = Number(selectedMonthKey.split('-')[0]) || new Date().getFullYear();
   const [browseYear, setBrowseYear] = useState(initialYear);
   const t = TRANSLATIONS[lang];
+
+  useEffect(() => {
+    if (isOpen) {
+      const y = Number(selectedMonthKey.split('-')[0]);
+      if (Number.isInteger(y)) setBrowseYear(y);
+    }
+  }, [isOpen, selectedMonthKey]);
 
   if (!isOpen) return null;
 

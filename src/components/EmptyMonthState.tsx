@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarPlus, Copy } from 'lucide-react';
+import { CalendarPlus, Copy, FilePlus2, LayoutTemplate } from 'lucide-react';
 import { Language } from '../types/budget';
 import { TRANSLATIONS, formatMonthTitle } from '../i18n/translations';
 
@@ -7,6 +7,7 @@ interface EmptyMonthStateProps {
   monthKey: string;
   lang: Language;
   hasAnyMonths: boolean;
+  onInitializeBlank: () => Promise<void>;
   onInitializeFromRecurring: () => Promise<void>;
   onInitializeFromTemplate: () => Promise<void>;
 }
@@ -15,6 +16,7 @@ export function EmptyMonthState({
   monthKey,
   lang,
   hasAnyMonths,
+  onInitializeBlank,
   onInitializeFromRecurring,
   onInitializeFromTemplate,
 }: EmptyMonthStateProps) {
@@ -49,7 +51,21 @@ export function EmptyMonthState({
           {t.monthNotCreatedDesc}
         </p>
 
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+        <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            disabled={creating}
+            onClick={() => handleAction(onInitializeBlank)}
+            className={`w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-lg text-sm font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer ${
+              hasAnyMonths
+                ? 'border border-[#DEDAD6] dark:border-[#3D3D3D] hover:bg-[#F5F3F1] dark:hover:bg-[#383838]'
+                : 'bg-[#E95420] hover:bg-[#D34615] text-white'
+            }`}
+          >
+            <FilePlus2 className="w-4 h-4" />
+            <span>{creating ? t.initializing : t.initializeEmptyBtn}</span>
+          </button>
+
           {hasAnyMonths && (
             <button
               type="button"
@@ -66,12 +82,9 @@ export function EmptyMonthState({
             type="button"
             disabled={creating}
             onClick={() => handleAction(onInitializeFromTemplate)}
-            className={`w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-lg text-sm font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer ${
-              hasAnyMonths
-                ? 'border border-[#DEDAD6] dark:border-[#3D3D3D] hover:bg-[#F5F3F1] dark:hover:bg-[#383838]'
-                : 'bg-[#E95420] hover:bg-[#D34615] text-white'
-            }`}
+            className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] text-sm font-medium text-[#5E5C64] dark:text-[#C0BFBC] hover:bg-[#F5F3F1] dark:hover:bg-[#383838] flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
           >
+            <LayoutTemplate className="w-4 h-4" />
             <span>{creating ? t.initializing : t.initializeBlankBtn}</span>
           </button>
         </div>

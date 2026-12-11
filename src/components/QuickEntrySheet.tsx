@@ -6,6 +6,8 @@ import {
   CategorySubitem,
   Language,
   MainCategory,
+  MoneyBucket,
+  TransactionStatus,
 } from '../types/budget';
 import { TRANSLATIONS, getGroupTitle, getItemLabel } from '../i18n/translations';
 import {
@@ -17,6 +19,7 @@ import {
   resolveItemMainCategory,
 } from '../data/categories';
 import { formatEUR, getDefaultDateForMonth, parseNumberInput } from '../lib/calculations';
+import { deriveMoneyBucket } from '../lib/cashFlowForecast';
 
 interface QuickEntrySheetProps {
   isOpen: boolean;
@@ -28,6 +31,8 @@ interface QuickEntrySheetProps {
   onSave: (payload: {
     lineItemId?: string;
     group: BudgetGroup;
+    bucket: MoneyBucket;
+    status: TransactionStatus;
     amount: number;
     note: string;
     date: string;
@@ -64,9 +69,12 @@ export function QuickEntrySheet({
     initialItemId ? 'existing' : 'taxonomy'
   );
   const [group, setGroup] = useState<BudgetGroup>(initialGroup);
+  const [bucket, setBucket] = useState<MoneyBucket>(() => deriveMoneyBucket(initialGroup));
+  const [bucketManual, setBucketManual] = useState<boolean>(false);
+  const [status, setStatus] = useState<TransactionStatus>('cleared');
   const [lineItemId, setLineItemId] = useState<string>(initialItemId || '');
 
-  // Cascading taxonomy picker state (matching AddItemModal)
+  // Cascading taxonomy picker state
   const [taxonomySearch, setTaxonomySearch] = useState<string>('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [selectedSubcategoryId, setSelectedSubcategoryId] = useState<string>('');
@@ -150,6 +158,9 @@ export function QuickEntrySheet({
     if (!isOpen) return;
     setPickerMode(initialItemId ? 'existing' : 'taxonomy');
     setGroup(initialGroup);
+    setBucket(deriveMoneyBucket(initialGroup));
+    setBucketManual(false);
+    setStatus('cleared');
     setDate(getDefaultDateForMonth(monthKey));
     setAmountStr('');
     setNote('');
@@ -184,11 +195,18 @@ export function QuickEntrySheet({
 
   if (!isOpen) return null;
 
+  function updateGroupWithBucket(nextGroup: BudgetGroup) {
+    setGroup(nextGroup);
+    if (!bucketManual) {
+      setBucket(deriveMoneyBucket(nextGroup));
+    }
+  }
+
   function applySubcategory(cat: MainCategory, sub: CategorySubitem) {
     setPickerMode('taxonomy');
     setSelectedCategoryId(cat.id);
     setSelectedSubcategoryId(sub.id);
-    setGroup(mapCategoryGroupToLedgerGroup(cat.group));
+    updateGroupWithBucket(mapCategoryGroupToLedgerGroup(cat.group));
     setTaxonomySearch('');
     requestAnimationFrame(() => {
       amountInputRef.current?.focus();
@@ -203,7 +221,7 @@ export function QuickEntrySheet({
     }
     const cat = MAIN_CATEGORIES.find((c) => c.id === nextCatId);
     if (cat) {
-      setGroup(mapCategoryGroupToLedgerGroup(cat.group));
+      updateGroupWithBucket(mapCategoryGroupToLedgerGroup(cat.group));
       if (cat.subcategories.length === 1) {
         setSelectedSubcategoryId(cat.subcategories[0].id);
       } else {
@@ -242,19 +260,23 @@ export function QuickEntrySheet({
         await onSave({
           lineItemId: selectedExistingItem.id,
           group,
+          bucket,
+          status,
           amount: parsedAmount,
           note,
           date,
           categoryId: resolvedCat?.id,
           subcategoryId: resolvedSub?.id || selectedExistingItem.subcategoryId,
-          subcategoryNameEn: resolvedSub?.name || selectedExistingItem.labelEn,
-          subcategoryNameBg: resolvedSub?.nameBg || selectedExistingItem.labelBg,
+          subcategoryNameEn: selectedExistingItem.labelEn || resolvedSub?.name,
+          subcategoryNameBg: selectedExistingItem.labelBg || resolvedSub?.nameBg,
         });
       } else if (selectedCategory && selectedSubcategory) {
         if (matchedExistingFromTaxonomy) {
           await onSave({
             lineItemId: matchedExistingFromTaxonomy.id,
             group,
+            bucket,
+            status,
             amount: parsedAmount,
             note,
             date,
@@ -266,6 +288,8 @@ export function QuickEntrySheet({
         } else {
           await onSave({
             group,
+            bucket,
+            status,
             amount: parsedAmount,
             note,
             date,
@@ -517,7 +541,7 @@ export function QuickEntrySheet({
                 <button
                   key={g}
                   type="button"
-                  onClick={() => setGroup(g)}
+                  onClick={() => updateGroupWithBucket(g)}
                   className={`min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors truncate cursor-pointer ${
                     group === g
                       ? 'bg-[#E95420] text-white'
@@ -527,6 +551,61 @@ export function QuickEntrySheet({
                   {getGroupTitle(g, lang)}
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Forecast Status (Cleared / Upcoming) & Virtual Bucket */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1.5">
+                {t.txStatusLabel}
+              </label>
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#F5F3F1] dark:bg-[#1B1B1B]">
+                <button
+                  type="button"
+                  onClick={() => setStatus('cleared')}
+                  className={`min-h-[36px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    status === 'cleared'
+                      ? 'bg-[#0E8420] text-white'
+                      : 'text-[#5E5C64] dark:text-[#9A9996]'
+                  }`}
+                >
+                  {t.txStatusCleared}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatus('upcoming')}
+                  className={`min-h-[36px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    status === 'upcoming'
+                      ? 'bg-[#E99002] text-white'
+                      : 'text-[#5E5C64] dark:text-[#9A9996]'
+                  }`}
+                >
+                  {t.txStatusUpcoming}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="qe-bucket"
+                className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1.5"
+              >
+                {t.txBucketLabel}
+              </label>
+              <select
+                id="qe-bucket"
+                value={bucket}
+                onChange={(e) => {
+                  setBucket(e.target.value as MoneyBucket);
+                  setBucketManual(true);
+                }}
+                className="w-full min-h-[44px] px-3 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#1B1B1B] text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#E95420]"
+              >
+                <option value="living">{t.bucketLiving}</option>
+                <option value="bills">{t.bucketBills}</option>
+                <option value="savings">{t.bucketSavings}</option>
+              </select>
             </div>
           </div>
 

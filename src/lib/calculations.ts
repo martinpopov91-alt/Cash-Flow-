@@ -104,6 +104,13 @@ export function shiftMonthKey(monthKey: string, deltaMonths: number): string {
   return `${year}-${month}`;
 }
 
+export function getCurrentMonthKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
 export function getTodayISO(): string {
   const now = new Date();
   const y = now.getFullYear();

@@ -18,8 +18,10 @@ import {
   CategorySubitem,
   Language,
   MainCategory,
+  MoneyBucket,
   MonthlyBudget,
   TransactionEntry,
+  TransactionStatus,
 } from '../types/budget';
 import {
   TRANSLATIONS,
@@ -42,10 +44,13 @@ import {
   parseNumberInput,
   round2,
 } from '../lib/calculations';
+import { deriveMoneyBucket } from '../lib/cashFlowForecast';
 
 export interface TransactionFormPayload {
   lineItemId?: string;
   group: BudgetGroup;
+  bucket: MoneyBucket;
+  status: TransactionStatus;
   amount: number;
   note: string;
   date: string;
@@ -71,6 +76,7 @@ interface TransactionsViewProps {
     oldTx: TransactionEntry,
     payload: TransactionFormPayload
   ) => Promise<void>;
+  onToggleStatus?: (tx: TransactionEntry) => Promise<void>;
   onDeleteTransaction: (tx: TransactionEntry) => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -115,6 +121,7 @@ export function TransactionsView({
   lang,
   onLogTransaction,
   onUpdateTransaction,
+  onToggleStatus,
   onDeleteTransaction,
   onNotify,
 }: TransactionsViewProps) {
@@ -126,6 +133,9 @@ export function TransactionsView({
   const [editingTx, setEditingTx] = useState<TransactionEntry | null>(null);
   const [pickerMode, setPickerMode] = useState<'taxonomy' | 'existing'>('taxonomy');
   const [group, setGroup] = useState<BudgetGroup>('variable');
+  const [bucket, setBucket] = useState<MoneyBucket>(() => deriveMoneyBucket('variable'));
+  const [bucketManual, setBucketManual] = useState<boolean>(false);
+  const [status, setStatus] = useState<TransactionStatus>('cleared');
   const [lineItemId, setLineItemId] = useState<string>('');
   const [taxonomySearch, setTaxonomySearch] = useState<string>('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
@@ -280,11 +290,11 @@ export function TransactionsView({
       (matchedItem ? resolveItemMainCategory(matchedItem) : undefined);
 
     const title =
-      (subMatch ? getSubcategoryName(subMatch.subcategory, lang) : '') ||
       (lang === 'bg'
         ? tx.subcategoryNameBg || tx.subcategoryNameEn
         : tx.subcategoryNameEn || tx.subcategoryNameBg) ||
-      (matchedItem ? getItemLabel(matchedItem, lang) : tx.lineItemId);
+      (matchedItem ? getItemLabel(matchedItem, lang) : '') ||
+      (subMatch ? getSubcategoryName(subMatch.subcategory, lang) : tx.lineItemId);
 
     return { matchedItem, subMatch, mainCat, title };
   }
@@ -370,10 +380,26 @@ export function TransactionsView({
     return groups;
   }, [filteredTransactions, sortBy]);
 
+  function updateGroupWithBucket(nextGroup: BudgetGroup) {
+    setGroup(nextGroup);
+    if (!bucketManual) {
+      setBucket(deriveMoneyBucket(nextGroup));
+    }
+  }
+
+  function getBucketLabel(b: MoneyBucket): string {
+    if (b === 'bills') return t.bucketBills;
+    if (b === 'savings') return t.bucketSavings;
+    return t.bucketLiving;
+  }
+
   function resetForm() {
     setEditingTx(null);
     setPickerMode('taxonomy');
     setGroup('variable');
+    setBucket(deriveMoneyBucket('variable'));
+    setBucketManual(false);
+    setStatus('cleared');
     setSelectedCategoryId('');
     setSelectedSubcategoryId('');
     setTaxonomySearch('');
@@ -385,6 +411,9 @@ export function TransactionsView({
   function startEditing(tx: TransactionEntry) {
     setEditingTx(tx);
     setGroup(tx.group);
+    setBucket(tx.bucket ?? deriveMoneyBucket(tx.group));
+    setBucketManual(true);
+    setStatus(tx.status ?? 'cleared');
     setAmountStr(String(tx.amount));
     setDate(tx.date);
     setNote(tx.note || '');
@@ -417,7 +446,7 @@ export function TransactionsView({
     setPickerMode('taxonomy');
     setSelectedCategoryId(cat.id);
     setSelectedSubcategoryId(sub.id);
-    setGroup(mapCategoryGroupToLedgerGroup(cat.group));
+    updateGroupWithBucket(mapCategoryGroupToLedgerGroup(cat.group));
     setTaxonomySearch('');
     requestAnimationFrame(() => {
       amountInputRef.current?.focus();
@@ -432,7 +461,7 @@ export function TransactionsView({
     }
     const cat = MAIN_CATEGORIES.find((c) => c.id === nextCatId);
     if (cat) {
-      setGroup(mapCategoryGroupToLedgerGroup(cat.group));
+      updateGroupWithBucket(mapCategoryGroupToLedgerGroup(cat.group));
       if (cat.subcategories.length === 1) {
         setSelectedSubcategoryId(cat.subcategories[0].id);
       } else {
@@ -465,19 +494,23 @@ export function TransactionsView({
         payload = {
           lineItemId: selectedExistingItem.id,
           group,
+          bucket,
+          status,
           amount: parsedAmount,
           note,
           date,
           categoryId: (subMatch?.category || cat).id,
           subcategoryId: subMatch?.subcategory.id || selectedExistingItem.subcategoryId,
-          subcategoryNameEn: subMatch?.subcategory.name || selectedExistingItem.labelEn,
-          subcategoryNameBg: subMatch?.subcategory.nameBg || selectedExistingItem.labelBg,
+          subcategoryNameEn: selectedExistingItem.labelEn || subMatch?.subcategory.name,
+          subcategoryNameBg: selectedExistingItem.labelBg || subMatch?.subcategory.nameBg,
         };
       } else if (selectedCategory && selectedSubcategory) {
         if (matchedExistingFromTaxonomy) {
           payload = {
             lineItemId: matchedExistingFromTaxonomy.id,
             group,
+            bucket,
+            status,
             amount: parsedAmount,
             note,
             date,
@@ -489,6 +522,8 @@ export function TransactionsView({
         } else {
           payload = {
             group,
+            bucket,
+            status,
             amount: parsedAmount,
             note,
             date,
@@ -522,7 +557,7 @@ export function TransactionsView({
   }
 
   function handleExportCsv() {
-    const header = ['Date', 'Section', 'MainCategory', 'Item', 'AmountEUR', 'Note'];
+    const header = ['Date', 'Section', 'Bucket', 'Status', 'MainCategory', 'Item', 'AmountEUR', 'Note'];
     const rows = filteredTransactions.map((tx) => {
       const meta = resolveTxMeta(tx);
       const catName = meta.mainCat ? getMainCategoryName(meta.mainCat, lang) : '';
@@ -530,6 +565,8 @@ export function TransactionsView({
       return [
         tx.date,
         tx.group,
+        tx.bucket ?? deriveMoneyBucket(tx.group),
+        tx.status ?? 'cleared',
         `"${catName.replace(/"/g, '""')}"`,
         `"${meta.title.replace(/"/g, '""')}"`,
         signed,
@@ -558,6 +595,8 @@ export function TransactionsView({
   function renderTransactionRow(tx: TransactionEntry) {
     const meta = resolveTxMeta(tx);
     const isEditingThis = editingTx?.id === tx.id;
+    const txStatus: TransactionStatus = tx.status ?? 'cleared';
+    const txBucket: MoneyBucket = tx.bucket ?? deriveMoneyBucket(tx.group);
 
     return (
       <div
@@ -594,6 +633,8 @@ export function TransactionsView({
               </>
             )}
             <span>{getGroupTitle(tx.group, lang)}</span>
+            <span aria-hidden="true"> · </span>
+            <span>{getBucketLabel(txBucket)}</span>
             {tx.note && (
               <>
                 <span aria-hidden="true"> · </span>
@@ -604,6 +645,24 @@ export function TransactionsView({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {onToggleStatus && (
+            <button
+              type="button"
+              onClick={async () => {
+                await onToggleStatus(tx);
+                onNotify(t.toastTxStatusToggled);
+              }}
+              className={`min-h-[28px] px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap cursor-pointer ${
+                txStatus === 'cleared'
+                  ? 'border-[#0E8420]/30 bg-[#0E8420]/10 text-[#0E8420] dark:border-[#26A269]/40 dark:bg-[#26A269]/15 dark:text-[#26A269] hover:bg-[#0E8420]/20'
+                  : 'border-[#E99002]/40 bg-[#E99002]/12 text-[#B86E00] dark:border-[#F5A623]/40 dark:bg-[#F5A623]/15 dark:text-[#F5A623] hover:bg-[#E99002]/20'
+              }`}
+              title={t.forecastStatusToggleHint}
+            >
+              {txStatus === 'cleared' ? t.txStatusCleared : t.txStatusUpcoming}
+            </button>
+          )}
+
           <span
             className={`font-mono tabular-nums text-sm font-bold whitespace-nowrap ${
               tx.group === 'income'
@@ -621,8 +680,8 @@ export function TransactionsView({
             type="button"
             onClick={() => startEditing(tx)}
             className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center text-[#77767B] hover:text-[#2B2929] dark:hover:text-white hover:bg-[#EFECE8] dark:hover:bg-[#383838] transition-colors cursor-pointer"
-            aria-label={t.sideLogEdit}
-            title={t.sideLogEdit}
+            aria-label={t.txEditBtn}
+            title={t.txEditBtn}
           >
             <Pencil className="w-3.5 h-3.5" />
           </button>
@@ -777,7 +836,7 @@ export function TransactionsView({
                 <button
                   key={g}
                   type="button"
-                  onClick={() => setGroup(g)}
+                  onClick={() => updateGroupWithBucket(g)}
                   className={`min-h-[36px] px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors truncate cursor-pointer ${
                     group === g
                       ? g === 'income'
@@ -964,6 +1023,61 @@ export function TransactionsView({
                 </select>
               </div>
             )}
+
+            {/* Forecast Status (Cleared / Upcoming) & Virtual Bucket */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1">
+                  {t.txStatusLabel}
+                </label>
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#F5F3F1] dark:bg-[#1B1B1B]">
+                  <button
+                    type="button"
+                    onClick={() => setStatus('cleared')}
+                    className={`min-h-[34px] px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      status === 'cleared'
+                        ? 'bg-[#0E8420] text-white'
+                        : 'text-[#5E5C64] dark:text-[#9A9996]'
+                    }`}
+                  >
+                    {t.txStatusCleared}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatus('upcoming')}
+                    className={`min-h-[34px] px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      status === 'upcoming'
+                        ? 'bg-[#E99002] text-white'
+                        : 'text-[#5E5C64] dark:text-[#9A9996]'
+                    }`}
+                  >
+                    {t.txStatusUpcoming}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="tx-bucket"
+                  className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1"
+                >
+                  {t.txBucketLabel}
+                </label>
+                <select
+                  id="tx-bucket"
+                  value={bucket}
+                  onChange={(e) => {
+                    setBucket(e.target.value as MoneyBucket);
+                    setBucketManual(true);
+                  }}
+                  className="w-full min-h-[42px] px-3 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#1B1B1B] text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#E95420]"
+                >
+                  <option value="living">{t.bucketLiving}</option>
+                  <option value="bills">{t.bucketBills}</option>
+                  <option value="savings">{t.bucketSavings}</option>
+                </select>
+              </div>
+            </div>
 
             {/* Amount + Date */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

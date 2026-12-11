@@ -8,10 +8,10 @@ import {
   Loader2,
   Lock,
   Moon,
-  NotebookPen,
   ShieldCheck,
   Sun,
   Table2,
+  TrendingUp,
   UserRound,
 } from 'lucide-react';
 import { AuthFlowStatus, Language, ThemeMode } from '../types/budget';
@@ -119,7 +119,7 @@ export function AuthScreen({
       desc: t.signInFeature2Desc,
     },
     {
-      icon: NotebookPen,
+      icon: TrendingUp,
       title: t.signInFeature3Title,
       desc: t.signInFeature3Desc,
     },

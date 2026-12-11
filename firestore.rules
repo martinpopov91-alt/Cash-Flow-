@@ -85,7 +85,8 @@ service cloud.firestore {
       return data.keys().hasAll(['ownerId', 'monthKey', 'lineItemId', 'group', 'amount', 'note', 'date', 'createdAt'])
         && data.keys().hasOnly([
           'ownerId', 'monthKey', 'lineItemId', 'group', 'amount', 'note', 'date', 'createdAt',
-          'categoryId', 'subcategoryId', 'subcategoryNameEn', 'subcategoryNameBg'
+          'categoryId', 'subcategoryId', 'subcategoryNameEn', 'subcategoryNameBg',
+          'bucket', 'status'
         ])
         && data.ownerId is string
         && data.ownerId.size() >= 1
@@ -104,6 +105,8 @@ service cloud.firestore {
         && data.group.size() >= 5
         && data.group.size() <= 8
         && data.group in ['income', 'bills', 'variable', 'savings']
+        && (!('bucket' in data) || (data.bucket is string && data.bucket.size() >= 5 && data.bucket.size() <= 7 && data.bucket in ['living', 'bills', 'savings']))
+        && (!('status' in data) || (data.status is string && data.status.size() >= 7 && data.status.size() <= 8 && data.status in ['cleared', 'upcoming']))
         && (data.amount is int || data.amount is float)
         && data.amount >= 0
         && data.amount <= 10000000
@@ -229,7 +232,8 @@ service cloud.firestore {
             && (
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'amount', 'note', 'date', 'lineItemId', 'group',
-                'categoryId', 'subcategoryId', 'subcategoryNameEn', 'subcategoryNameBg'
+                'categoryId', 'subcategoryId', 'subcategoryNameEn', 'subcategoryNameBg',
+                'bucket', 'status'
               ])
             );
 

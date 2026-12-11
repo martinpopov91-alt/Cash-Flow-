@@ -9,7 +9,6 @@ import {
   LogOut,
   Moon,
   MoreHorizontal,
-  NotebookPen,
   PiggyBank,
   Plus,
   ReceiptText,
@@ -67,11 +66,10 @@ export function AppShell({
     separated?: boolean;
   }[] = [
     { id: 'overview', label: t.navOverview, icon: LayoutDashboard },
-    { id: 'transactions', label: t.navTransactions, icon: ReceiptText },
     { id: 'ledger', label: t.navLedger, icon: Table2 },
+    { id: 'transactions', label: t.navTransactions, icon: ReceiptText },
     { id: 'vaults', label: t.navVaults, icon: PiggyBank },
     { id: 'trends', label: t.navTrends, icon: BarChart3 },
-    { id: 'sidelog', label: t.navSideLog, icon: NotebookPen, separated: true },
   ];
 
   const activeNavLabel = navItems.find((n) => n.id === activeTab)?.label ?? t.brand;
@@ -303,7 +301,7 @@ export function AppShell({
         aria-label="Mobile navigation"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#1D1D1D]/95 text-[#EEEEEC] backdrop-blur-md border-t border-black/40 pb-safe"
       >
-        <div className="grid grid-cols-6 items-center h-16 px-0.5">
+        <div className="grid grid-cols-5 items-center h-16 px-1">
           <button
             type="button"
             onClick={() => {
@@ -324,16 +322,15 @@ export function AppShell({
             type="button"
             onClick={() => {
               setMobileMoreOpen(false);
-              onSelectTab('transactions');
+              onSelectTab('ledger');
             }}
-            title={t.navTransactions}
             className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 ${
-              activeTab === 'transactions' ? 'text-[#E95420]' : 'text-[#C0BFBC]'
+              activeTab === 'ledger' ? 'text-[#E95420]' : 'text-[#C0BFBC]'
             }`}
           >
-            <ReceiptText className="w-4 h-4" />
+            <Table2 className="w-4 h-4" />
             <span className="text-[10px] font-medium truncate max-w-full px-0.5">
-              {t.navTransactions}
+              {lang === 'bg' ? 'Таблица' : 'Sheet'}
             </span>
           </button>
 
@@ -357,31 +354,16 @@ export function AppShell({
             type="button"
             onClick={() => {
               setMobileMoreOpen(false);
-              onSelectTab('ledger');
+              onSelectTab('transactions');
             }}
+            title={t.navTransactions}
             className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 ${
-              activeTab === 'ledger' ? 'text-[#E95420]' : 'text-[#C0BFBC]'
+              activeTab === 'transactions' ? 'text-[#E95420]' : 'text-[#C0BFBC]'
             }`}
           >
-            <Table2 className="w-4 h-4" />
+            <ReceiptText className="w-4 h-4" />
             <span className="text-[10px] font-medium truncate max-w-full px-0.5">
-              {lang === 'bg' ? 'Таблица' : 'Sheet'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMoreOpen(false);
-              onSelectTab('sidelog');
-            }}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 ${
-              activeTab === 'sidelog' ? 'text-[#E95420]' : 'text-[#C0BFBC]'
-            }`}
-          >
-            <NotebookPen className="w-4 h-4" />
-            <span className="text-[10px] font-medium truncate max-w-full px-0.5">
-              {lang === 'bg' ? 'Дневник' : 'Side Log'}
+              {t.navTransactions}
             </span>
           </button>
 

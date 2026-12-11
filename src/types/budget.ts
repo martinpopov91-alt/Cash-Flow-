@@ -1,6 +1,8 @@
 export type Language = 'en' | 'bg';
 export type ThemeMode = 'light' | 'dark';
 export type BudgetGroup = 'income' | 'bills' | 'variable' | 'savings';
+export type MoneyBucket = 'living' | 'bills' | 'savings';
+export type TransactionStatus = 'cleared' | 'upcoming';
 export type HighlightType = 'none' | 'attention' | 'vault';
 
 export type ActiveTab =
@@ -8,8 +10,7 @@ export type ActiveTab =
   | 'transactions'
   | 'ledger'
   | 'vaults'
-  | 'trends'
-  | 'sidelog';
+  | 'trends';
 
 export type AuthFlowStatus =
   | 'checking'
@@ -69,6 +70,8 @@ export interface TransactionEntry {
   monthKey: string;
   lineItemId: string;
   group: BudgetGroup;
+  bucket: MoneyBucket;
+  status: TransactionStatus;
   amount: number;
   note: string;
   date: string; // YYYY-MM-DD
@@ -79,19 +82,8 @@ export interface TransactionEntry {
   createdAt?: unknown;
 }
 
-export type SideLogDirection = 'in' | 'out';
+export type Transaction = TransactionEntry;
 
-export interface SideLogEntry {
-  id: string;
-  ownerId: string;
-  direction: SideLogDirection;
-  title: string;
-  amount: number;
-  date: string; // YYYY-MM-DD
-  note: string;
-  createdAt?: unknown;
-  updatedAt?: unknown;
-}
 
 export interface UserSettings {
   uid: string;

@@ -21,15 +21,18 @@ import {
   resolveItemMainCategory,
 } from '../data/categories';
 import { calculateMonthTotals, formatEUR, round2 } from '../lib/calculations';
+import { CashFlowForecastSection } from './CashFlowForecastSection';
 
 interface DashboardViewProps {
   month: MonthlyBudget;
   transactions: TransactionEntry[];
   lang: Language;
   onQuickEntry: (group?: BudgetGroup, itemId?: string) => void;
+  onToggleTransactionStatus: (tx: TransactionEntry) => Promise<void>;
   onDeleteTransaction: (tx: TransactionEntry) => Promise<void>;
   onOpenLedger: () => void;
   onOpenTransactions: () => void;
+  onNotify: (msg: string) => void;
 }
 
 const CHART_PALETTE = [
@@ -48,9 +51,11 @@ export function DashboardView({
   transactions,
   lang,
   onQuickEntry,
+  onToggleTransactionStatus,
   onDeleteTransaction,
   onOpenLedger,
   onOpenTransactions,
+  onNotify,
 }: DashboardViewProps) {
   const t = TRANSLATIONS[lang];
   const totals = useMemo(() => calculateMonthTotals(month.items), [month.items]);
@@ -203,6 +208,16 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
+      {/* Cash Flow Forecast & Safe-to-Spend Module */}
+      <CashFlowForecastSection
+        month={month}
+        transactions={transactions}
+        lang={lang}
+        onToggleTransactionStatus={onToggleTransactionStatus}
+        onQuickEntry={onQuickEntry}
+        onNotify={onNotify}
+      />
+
       {/* 4-column KPI Window Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {/* Income */}
@@ -543,7 +558,21 @@ export function DashboardView({
           </div>
 
           <div className="p-5 flex-1 divide-y divide-[#ECE9E6] dark:divide-[#3A3A3A]">
-            {priorityBills.map((bill) => {
+            {priorityBills.length === 0 ? (
+              <div className="py-8 text-center space-y-2">
+                <p className="text-sm text-[#5E5C64] dark:text-[#9A9996]">
+                  {t.emptyPriorityBills}
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenLedger}
+                  className="text-xs font-medium text-[#E95420] hover:underline cursor-pointer"
+                >
+                  {t.navLedger}
+                </button>
+              </div>
+            ) : (
+              priorityBills.map((bill) => {
               const isPaid = bill.budgetAmount > 0 && bill.actualAmount >= bill.budgetAmount;
               const isAttention = bill.highlightType === 'attention';
               return (
@@ -587,7 +616,8 @@ export function DashboardView({
                   </div>
                 </div>
               );
-            })}
+            })
+            )}
           </div>
         </div>
 
@@ -641,11 +671,11 @@ export function DashboardView({
                     (matchedItem ? resolveItemMainCategory(matchedItem) : undefined);
 
                   const entryTitle =
-                    (subMatch ? getSubcategoryName(subMatch.subcategory, lang) : '') ||
                     (lang === 'bg'
                       ? tx.subcategoryNameBg || tx.subcategoryNameEn
                       : tx.subcategoryNameEn || tx.subcategoryNameBg) ||
-                    (matchedItem ? getItemLabel(matchedItem, lang) : tx.lineItemId);
+                    (matchedItem ? getItemLabel(matchedItem, lang) : '') ||
+                    (subMatch ? getSubcategoryName(subMatch.subcategory, lang) : tx.lineItemId);
 
                   return (
                     <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
@@ -670,6 +700,10 @@ export function DashboardView({
                           ) : null}
                           <span aria-hidden="true"> · </span>
                           <span>{getGroupTitle(tx.group, lang)}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span>
+                            {tx.status === 'upcoming' ? t.txStatusUpcoming : t.txStatusCleared}
+                          </span>
                           {tx.note ? (
                             <>
                               <span aria-hidden="true"> · </span>

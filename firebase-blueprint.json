@@ -105,6 +105,16 @@
           "enum": ["income", "bills", "variable", "savings"],
           "description": "Ledger group of the line item"
         },
+        "bucket": {
+          "type": "string",
+          "enum": ["living", "bills", "savings"],
+          "description": "Virtual cash flow bucket for Safe-to-Spend forecasting"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["cleared", "upcoming"],
+          "description": "Whether the transaction has cleared the bank or is upcoming"
+        },
         "amount": {
           "type": "number",
           "description": "Transaction amount in EUR"

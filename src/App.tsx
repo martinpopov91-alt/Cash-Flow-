@@ -12,7 +12,6 @@ import { EmptyMonthState } from './components/EmptyMonthState';
 import { MonthPickerModal } from './components/MonthPickerModal';
 import { QuickEntrySheet } from './components/QuickEntrySheet';
 import { AddItemModal } from './components/AddItemModal';
-import { SideLogView } from './components/SideLogView';
 import { TransactionsView } from './components/TransactionsView';
 import { SplashScreen } from './components/SplashScreen';
 
@@ -39,18 +38,14 @@ export default function App() {
     currentMonth,
     transactions,
     txLoading,
-    sideLogs,
-    sideLogsLoading,
     createMonth,
     updateLineItem,
     addLineItem,
     deleteLineItem,
     logTransaction,
     updateTransaction,
+    toggleTransactionStatus,
     deleteTransaction,
-    addSideLog,
-    updateSideLog,
-    deleteSideLog,
   } = useBudgetData();
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
@@ -139,17 +134,6 @@ export default function App() {
           </div>
           <div className="h-72 rounded-xl bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D]" />
         </div>
-      ) : activeTab === 'sidelog' ? (
-        <SideLogView
-          entries={sideLogs}
-          loading={sideLogsLoading}
-          selectedMonthKey={selectedMonthKey}
-          lang={activeLanguage}
-          onAdd={addSideLog}
-          onUpdate={updateSideLog}
-          onDelete={deleteSideLog}
-          onNotify={notify}
-        />
       ) : activeTab === 'trends' ? (
         <TrendsView
           allMonths={sortedMonths}
@@ -167,12 +151,16 @@ export default function App() {
           monthKey={selectedMonthKey}
           lang={activeLanguage}
           hasAnyMonths={sortedMonths.length > 0}
+          onInitializeBlank={async () => {
+            await createMonth(selectedMonthKey, 'blank');
+            notify(t.toastEmptyMonthCreated);
+          }}
           onInitializeFromRecurring={async () => {
-            await createMonth(selectedMonthKey, false);
+            await createMonth(selectedMonthKey, 'recurring');
             notify(t.toastMonthCreated);
           }}
           onInitializeFromTemplate={async () => {
-            await createMonth(selectedMonthKey, true);
+            await createMonth(selectedMonthKey, 'template');
             notify(t.toastMonthCreated);
           }}
         />
@@ -182,12 +170,16 @@ export default function App() {
           transactions={transactions}
           lang={activeLanguage}
           onQuickEntry={openQuickEntry}
+          onToggleTransactionStatus={(tx) =>
+            toggleTransactionStatus(currentMonth.monthKey, tx)
+          }
           onDeleteTransaction={async (tx) => {
             await deleteTransaction(currentMonth.monthKey, tx);
             notify(t.toastEntryRemoved);
           }}
           onOpenLedger={() => setActiveTab('ledger')}
           onOpenTransactions={() => setActiveTab('transactions')}
+          onNotify={notify}
         />
       ) : activeTab === 'transactions' ? (
         <TransactionsView
@@ -201,6 +193,7 @@ export default function App() {
           onUpdateTransaction={(oldTx, payload) =>
             updateTransaction(currentMonth.monthKey, oldTx, payload)
           }
+          onToggleStatus={(tx) => toggleTransactionStatus(currentMonth.monthKey, tx)}
           onDeleteTransaction={(tx) =>
             deleteTransaction(currentMonth.monthKey, tx)
           }
@@ -209,13 +202,21 @@ export default function App() {
       ) : activeTab === 'ledger' ? (
         <LedgerView
           month={currentMonth}
+          transactions={transactions}
           lang={activeLanguage}
           onUpdateItem={(itemId, updates) =>
             updateLineItem(currentMonth.monthKey, itemId, updates)
           }
           onDeleteItem={(itemId) => deleteLineItem(currentMonth.monthKey, itemId)}
+          onLogTransaction={(payload) =>
+            logTransaction(currentMonth.monthKey, payload)
+          }
+          onDeleteTransaction={(tx) =>
+            deleteTransaction(currentMonth.monthKey, tx)
+          }
           onOpenAddItem={openAddItem}
           onQuickEntry={openQuickEntry}
+          onNotify={notify}
         />
       ) : (
         <VaultsView

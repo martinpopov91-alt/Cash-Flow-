@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Download } from 'lucide-react';
+import { BarChart3, Download } from 'lucide-react';
 import { Language, MonthlyBudget, TransactionEntry } from '../types/budget';
 import { MONTH_SHORT, TRANSLATIONS, formatMonthTitle } from '../i18n/translations';
 import {
@@ -108,20 +108,33 @@ export function TrendsView({
               <span>{t.exportCsv}</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              exportAllMonthsJSON(allMonths);
-              onNotify(t.toastExported);
-            }}
-            className="min-h-[40px] px-4 py-2 rounded-lg bg-[#E95420] hover:bg-[#D34615] text-white text-xs font-medium flex items-center gap-2 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>{t.exportJson}</span>
-          </button>
+          {allMonths.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                exportAllMonthsJSON(allMonths);
+                onNotify(t.toastExported);
+              }}
+              className="min-h-[40px] px-4 py-2 rounded-lg bg-[#E95420] hover:bg-[#D34615] text-white text-xs font-medium flex items-center gap-2 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{t.exportJson}</span>
+            </button>
+          )}
         </div>
       </section>
 
+      {allMonths.length === 0 ? (
+        <section className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-10 text-center">
+          <div className="w-11 h-11 rounded-xl bg-[#E95420]/12 text-[#E95420] flex items-center justify-center mx-auto mb-3.5">
+            <BarChart3 className="w-5 h-5" />
+          </div>
+          <p className="text-sm text-[#5E5C64] dark:text-[#9A9996] max-w-md mx-auto">
+            {t.emptyTrendsDesc}
+          </p>
+        </section>
+      ) : (
+        <>
       {/* Charts Row */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
         {/* Savings Trajectory Window */}
@@ -323,6 +336,8 @@ export function TrendsView({
           </table>
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }
