@@ -2,7 +2,11 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownRight,
+  ArrowLeftRight,
   ArrowUpRight,
+  Banknote,
+  CreditCard,
+  Landmark,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -10,6 +14,7 @@ import {
   BudgetGroup,
   Language,
   MonthlyBudget,
+  PaymentAccount,
   TransactionEntry,
 } from '../types/budget';
 import { TRANSLATIONS, getGroupTitle, getItemLabel } from '../i18n/translations';
@@ -21,12 +26,22 @@ import {
   resolveItemMainCategory,
 } from '../data/categories';
 import { calculateMonthTotals, formatEUR, round2 } from '../lib/calculations';
+import {
+  AccountSummaryMetrics,
+  getAccountShortLabel,
+  getAccountTypeById,
+} from '../lib/accounts';
+import { AccountsOverviewBar } from './AccountsOverviewBar';
 import { CashFlowForecastSection } from './CashFlowForecastSection';
 
 interface DashboardViewProps {
   month: MonthlyBudget;
   transactions: TransactionEntry[];
+  accounts: PaymentAccount[];
+  baseAccounts: PaymentAccount[];
+  accountSummary: AccountSummaryMetrics;
   lang: Language;
+  onSaveBaseAccounts: (next: PaymentAccount[]) => void;
   onQuickEntry: (group?: BudgetGroup, itemId?: string) => void;
   onToggleTransactionStatus: (tx: TransactionEntry) => Promise<void>;
   onDeleteTransaction: (tx: TransactionEntry) => Promise<void>;
@@ -49,7 +64,11 @@ const CHART_PALETTE = [
 export function DashboardView({
   month,
   transactions,
+  accounts,
+  baseAccounts,
+  accountSummary,
   lang,
+  onSaveBaseAccounts,
   onQuickEntry,
   onToggleTransactionStatus,
   onDeleteTransaction,
@@ -208,10 +227,21 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
+      {/* My Accounts Overview Bar */}
+      <AccountsOverviewBar
+        accounts={accounts}
+        baseAccounts={baseAccounts}
+        summary={accountSummary}
+        lang={lang}
+        onSaveBaseAccounts={onSaveBaseAccounts}
+        onNotify={onNotify}
+      />
+
       {/* Cash Flow Forecast & Safe-to-Spend Module */}
       <CashFlowForecastSection
         month={month}
         transactions={transactions}
+        accounts={accounts}
         lang={lang}
         onToggleTransactionStatus={onToggleTransactionStatus}
         onQuickEntry={onQuickEntry}
@@ -677,29 +707,49 @@ export function DashboardView({
                     (matchedItem ? getItemLabel(matchedItem, lang) : '') ||
                     (subMatch ? getSubcategoryName(subMatch.subcategory, lang) : tx.lineItemId);
 
+                  const accType = getAccountTypeById(tx.accountId);
+                  const AccountIcon =
+                    accType === 'credit'
+                      ? CreditCard
+                      : accType === 'cash'
+                      ? Banknote
+                      : Landmark;
+
                   return (
                     <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 min-w-0">
-                          {mainCat && (
+                          {tx.isTransfer ? (
+                            <ArrowLeftRight className="w-3.5 h-3.5 text-[#3584E4] shrink-0" />
+                          ) : mainCat ? (
                             <span
                               className="w-2.5 h-2.5 rounded-xs shrink-0"
                               style={{ backgroundColor: mainCat.color }}
                               title={getMainCategoryName(mainCat, lang)}
                             />
-                          )}
+                          ) : null}
                           <p className="text-sm font-medium truncate">{entryTitle}</p>
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-[#F5F3F1] dark:bg-[#1E1E1E] border border-[#DEDAD6] dark:border-[#3D3D3D] text-[10px] font-medium text-[#5E5C64] dark:text-[#C0BFBC] shrink-0">
+                            <AccountIcon className="w-2.5 h-2.5" />
+                            <span>
+                              {tx.isTransfer
+                                ? `${getAccountShortLabel(tx.accountId, lang)} → ${getAccountShortLabel(tx.toAccountId, lang)}`
+                                : getAccountShortLabel(tx.accountId, lang)}
+                            </span>
+                          </span>
                         </div>
                         <p className="text-xs text-[#5E5C64] dark:text-[#9A9996] truncate">
                           <span className="font-mono tabular-nums">{tx.date}</span>
-                          {mainCat ? (
+                          {!tx.isTransfer && mainCat ? (
                             <>
                               <span aria-hidden="true"> · </span>
                               <span>{getMainCategoryName(mainCat, lang)}</span>
                             </>
                           ) : null}
                           <span aria-hidden="true"> · </span>
-                          <span>{getGroupTitle(tx.group, lang)}</span>
+                          <span>
+                            {tx.isTransfer ? t.txTransferBadge : getGroupTitle(tx.group, lang)}
+                          </span>
                           <span aria-hidden="true"> · </span>
                           <span>
                             {tx.status === 'upcoming' ? t.txStatusUpcoming : t.txStatusCleared}
@@ -713,29 +763,31 @@ export function DashboardView({
                         </p>
                       </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className={`font-mono tabular-nums text-sm font-bold ${
-                          tx.group === 'income'
-                            ? 'text-[#0E8420] dark:text-[#26A269]'
-                            : tx.group === 'savings'
-                            ? 'text-[#77216F] dark:text-[#D47CD0]'
-                            : ''
-                        }`}
-                      >
-                        {tx.group === 'income' ? '+' : ''}
-                        {formatEUR(tx.amount, lang)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteTransaction(tx)}
-                        className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center text-[#77767B] hover:text-[#C7162B] dark:hover:text-[#FF7B89] hover:bg-[#F5F3F1] dark:hover:bg-[#383838] transition-colors cursor-pointer"
-                        aria-label={t.deleteConfirm}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`font-mono tabular-nums text-sm font-bold ${
+                            tx.isTransfer
+                              ? 'text-[#3584E4]'
+                              : tx.group === 'income'
+                              ? 'text-[#0E8420] dark:text-[#26A269]'
+                              : tx.group === 'savings'
+                              ? 'text-[#77216F] dark:text-[#D47CD0]'
+                              : ''
+                          }`}
+                        >
+                          {tx.isTransfer ? '' : tx.group === 'income' ? '+' : ''}
+                          {formatEUR(tx.amount, lang)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteTransaction(tx)}
+                          className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center text-[#77767B] hover:text-[#C7162B] dark:hover:text-[#FF7B89] hover:bg-[#F5F3F1] dark:hover:bg-[#383838] transition-colors cursor-pointer"
+                          aria-label={t.deleteConfirm}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
                   );
                 })}
               </div>

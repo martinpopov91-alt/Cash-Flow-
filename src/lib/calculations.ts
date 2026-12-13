@@ -145,14 +145,17 @@ export function exportMonthCSV(
       ? [
           [],
           ['Logged Transactions'],
-          ['Date', 'Category', 'Section', 'AmountEUR', 'Note'],
+          ['Date', 'Category', 'Section', 'Account', 'AmountEUR', 'Note'],
           ...transactions.map((tx) => {
             const matched = month.items.find((i) => i.id === tx.lineItemId);
-            const label = matched ? getItemLabel(matched, lang) : tx.lineItemId;
+            const label = matched
+              ? getItemLabel(matched, lang)
+              : (lang === 'bg' ? tx.subcategoryNameBg : tx.subcategoryNameEn) || tx.lineItemId;
             return [
               tx.date,
               `"${label.replace(/"/g, '""')}"`,
-              tx.group,
+              tx.isTransfer ? 'transfer' : tx.group,
+              tx.isTransfer ? `${tx.accountId}->${tx.toAccountId || ''}` : tx.accountId,
               tx.amount.toFixed(2),
               `"${(tx.note || '').replace(/"/g, '""')}"`,
             ];

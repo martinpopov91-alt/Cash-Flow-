@@ -86,7 +86,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'monthKey', 'lineItemId', 'group', 'amount', 'note', 'date', 'createdAt',
           'categoryId', 'subcategoryId', 'subcategoryNameEn', 'subcategoryNameBg',
-          'bucket', 'status'
+          'bucket', 'status', 'accountId', 'isTransfer', 'toAccountId'
         ])
         && data.ownerId is string
         && data.ownerId.size() >= 1
@@ -107,6 +107,9 @@ service cloud.firestore {
         && data.group in ['income', 'bills', 'variable', 'savings']
         && (!('bucket' in data) || (data.bucket is string && data.bucket.size() >= 5 && data.bucket.size() <= 7 && data.bucket in ['living', 'bills', 'savings']))
         && (!('status' in data) || (data.status is string && data.status.size() >= 7 && data.status.size() <= 8 && data.status in ['cleared', 'upcoming']))
+        && (!('accountId' in data) || (data.accountId is string && data.accountId.size() >= 1 && data.accountId.size() <= 64 && data.accountId.matches('^[a-zA-Z0-9_\\-]+$')))
+        && (!('isTransfer' in data) || data.isTransfer is bool)
+        && (!('toAccountId' in data) || (data.toAccountId is string && data.toAccountId.size() >= 1 && data.toAccountId.size() <= 64 && data.toAccountId.matches('^[a-zA-Z0-9_\\-]+$')))
         && (data.amount is int || data.amount is float)
         && data.amount >= 0
         && data.amount <= 10000000
@@ -233,7 +236,7 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'amount', 'note', 'date', 'lineItemId', 'group',
                 'categoryId', 'subcategoryId', 'subcategoryNameEn', 'subcategoryNameBg',
-                'bucket', 'status'
+                'bucket', 'status', 'accountId', 'isTransfer', 'toAccountId'
               ])
             );
 

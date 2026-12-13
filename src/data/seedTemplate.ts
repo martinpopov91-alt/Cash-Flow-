@@ -431,3 +431,82 @@ export function createSeedMayItems(): BudgetLineItem[] {
     },
   ];
 }
+
+export interface SampleTransactionSeed {
+  lineItemId: string;
+  group: 'income' | 'bills' | 'variable' | 'savings';
+  bucket: 'living' | 'bills' | 'savings';
+  status: 'cleared' | 'upcoming';
+  accountId: string;
+  isTransfer?: boolean;
+  toAccountId?: string;
+  amount: number;
+  note: string;
+  dayOfMonth: number;
+  categoryId?: string;
+  subcategoryId?: string;
+  subcategoryNameEn: string;
+  subcategoryNameBg: string;
+}
+
+export function createSampleMonthTransactions(): SampleTransactionSeed[] {
+  return [
+    {
+      lineItemId: 'inc_salary',
+      group: 'income',
+      bucket: 'living',
+      status: 'cleared',
+      accountId: 'acc_debit',
+      amount: 3357.71,
+      note: 'Месечна заплата',
+      dayOfMonth: 1,
+      categoryId: 'cat_income',
+      subcategoryId: 'sub_inc_wage_invoices',
+      subcategoryNameEn: 'Salary',
+      subcategoryNameBg: 'Заплата',
+    },
+    {
+      lineItemId: 'internal_transfer',
+      group: 'variable',
+      bucket: 'living',
+      status: 'cleared',
+      accountId: 'acc_debit',
+      isTransfer: true,
+      toAccountId: 'acc_cash',
+      amount: 200.0,
+      note: 'Теглене на кеш от банкомат',
+      dayOfMonth: 3,
+      subcategoryNameEn: 'ATM Cash Withdrawal',
+      subcategoryNameBg: 'Теглене на кеш от банкомат',
+    },
+    {
+      lineItemId: 'var_groceries',
+      group: 'variable',
+      bucket: 'living',
+      status: 'cleared',
+      accountId: 'acc_credit',
+      amount: 145.5,
+      note: 'Покупка с кредитна карта (Lidl)',
+      dayOfMonth: 4,
+      categoryId: 'cat_food_drinks',
+      subcategoryId: 'sub_groceries',
+      subcategoryNameEn: 'Food / Groceries',
+      subcategoryNameBg: 'Храна',
+    },
+    {
+      lineItemId: 'bill_obb_mortgage',
+      group: 'bills',
+      bucket: 'bills',
+      status: 'upcoming',
+      accountId: 'acc_debit',
+      amount: 1174.48,
+      note: 'Месечна вноска ипотека',
+      dayOfMonth: 15,
+      categoryId: 'cat_housing',
+      subcategoryId: 'sub_mortgage',
+      subcategoryNameEn: 'UBB Mortgage Loan',
+      subcategoryNameBg: 'Кредити ипотечен ОББ',
+    },
+  ];
+}
+

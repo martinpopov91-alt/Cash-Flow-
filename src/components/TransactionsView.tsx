@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownRight,
+  ArrowLeftRight,
   ArrowUpRight,
+  Banknote,
   Calendar,
   ChevronRight,
+  CreditCard,
   Download,
+  Landmark,
   Pencil,
   PiggyBank,
   Plus,
@@ -45,12 +49,22 @@ import {
   round2,
 } from '../lib/calculations';
 import { deriveMoneyBucket } from '../lib/cashFlowForecast';
+import {
+  ACCOUNT_ID_CASH,
+  ACCOUNT_ID_CREDIT,
+  ACCOUNT_ID_DEBIT,
+  getAccountShortLabel,
+  getAccountTypeById,
+} from '../lib/accounts';
 
 export interface TransactionFormPayload {
   lineItemId?: string;
   group: BudgetGroup;
   bucket: MoneyBucket;
   status: TransactionStatus;
+  accountId: string;
+  isTransfer?: boolean;
+  toAccountId?: string;
   amount: number;
   note: string;
   date: string;
@@ -81,7 +95,9 @@ interface TransactionsViewProps {
   onNotify: (msg: string) => void;
 }
 
-const GROUPS: BudgetGroup[] = ['variable', 'bills', 'income', 'savings'];
+type ComposerMode = 'expense' | 'income' | 'transfer';
+
+const EXPENSE_GROUPS: BudgetGroup[] = ['variable', 'bills', 'savings'];
 
 function getYesterdayISO(): string {
   const d = new Date();
@@ -114,6 +130,13 @@ function formatDayHeading(isoDate: string, lang: Language): string {
   return formatted;
 }
 
+function renderAccountIcon(accountId: string | undefined, className = 'w-3.5 h-3.5') {
+  const type = getAccountTypeById(accountId);
+  if (type === 'credit') return <CreditCard className={className} />;
+  if (type === 'cash') return <Banknote className={className} />;
+  return <Landmark className={className} />;
+}
+
 export function TransactionsView({
   month,
   transactions,
@@ -131,11 +154,15 @@ export function TransactionsView({
 
   // Composer state
   const [editingTx, setEditingTx] = useState<TransactionEntry | null>(null);
+  const [txMode, setTxMode] = useState<ComposerMode>('expense');
   const [pickerMode, setPickerMode] = useState<'taxonomy' | 'existing'>('taxonomy');
   const [group, setGroup] = useState<BudgetGroup>('variable');
   const [bucket, setBucket] = useState<MoneyBucket>(() => deriveMoneyBucket('variable'));
   const [bucketManual, setBucketManual] = useState<boolean>(false);
   const [status, setStatus] = useState<TransactionStatus>('cleared');
+  const [accountId, setAccountId] = useState<string>(ACCOUNT_ID_DEBIT);
+  const [fromAccountId, setFromAccountId] = useState<string>(ACCOUNT_ID_DEBIT);
+  const [toAccountId, setToAccountId] = useState<string>(ACCOUNT_ID_CASH);
   const [lineItemId, setLineItemId] = useState<string>('');
   const [taxonomySearch, setTaxonomySearch] = useState<string>('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
@@ -146,11 +173,25 @@ export function TransactionsView({
   const [saving, setSaving] = useState<boolean>(false);
 
   // Filter & sort state
-  const [typeFilter, setTypeFilter] = useState<'all' | 'expenses' | 'income' | 'savings'>('all');
+  const [typeFilter, setTypeFilter] = useState<
+    'all' | 'expenses' | 'income' | 'savings' | 'transfer'
+  >('all');
+  const [accountFilter, setAccountFilter] = useState<
+    'all' | typeof ACCOUNT_ID_DEBIT | typeof ACCOUNT_ID_CREDIT | typeof ACCOUNT_ID_CASH
+  >('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [dayFilter, setDayFilter] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'highest'>('newest');
+
+  const ACCOUNT_OPTIONS = useMemo(
+    () => [
+      { id: ACCOUNT_ID_DEBIT, label: t.accountDebit, short: t.accountDebitShort, Icon: Landmark },
+      { id: ACCOUNT_ID_CREDIT, label: t.accountCredit, short: t.accountCreditShort, Icon: CreditCard },
+      { id: ACCOUNT_ID_CASH, label: t.accountCash, short: t.accountCashShort, Icon: Banknote },
+    ],
+    [t]
+  );
 
   // Reset month-scoped date & editing state when switching months
   useEffect(() => {
@@ -213,6 +254,8 @@ export function TransactionsView({
     if (!q) return [];
     const results: { category: MainCategory; subcategory: CategorySubitem }[] = [];
     for (const cat of MAIN_CATEGORIES) {
+      if (txMode === 'income' && cat.group !== 'income') continue;
+      if (txMode === 'expense' && cat.group === 'income') continue;
       const catMatch =
         cat.name.toLowerCase().includes(q) || cat.nameBg.toLowerCase().includes(q);
       for (const sub of cat.subcategories) {
@@ -224,7 +267,7 @@ export function TransactionsView({
       }
     }
     return results.slice(0, 10);
-  }, [taxonomySearch]);
+  }, [taxonomySearch, txMode]);
 
   const matchedExistingFromTaxonomy = useMemo(() => {
     if (!selectedSubcategory) return null;
@@ -238,7 +281,7 @@ export function TransactionsView({
     );
   }, [month.items, selectedSubcategory]);
 
-  // Summary metrics from all logged transactions in the selected month
+  // Summary metrics from logged transactions (EXCLUDING internal transfers!)
   const summary = useMemo(() => {
     let income = 0;
     let incomeCount = 0;
@@ -249,6 +292,8 @@ export function TransactionsView({
     let savingsCount = 0;
 
     for (const tx of transactions) {
+      if (tx.isTransfer) continue;
+
       if (tx.group === 'income') {
         income = round2(income + tx.amount);
         incomeCount += 1;
@@ -280,19 +325,21 @@ export function TransactionsView({
     };
   }, [transactions]);
 
-  // Resolve display metadata helper
   function resolveTxMeta(tx: TransactionEntry) {
     const matchedItem = itemById[tx.lineItemId];
     const subMatch = findSubcategoryById(tx.subcategoryId || matchedItem?.subcategoryId);
     const mainCat =
-      subMatch?.category ||
-      (tx.categoryId ? MAIN_CATEGORIES.find((c) => c.id === tx.categoryId) : undefined) ||
-      (matchedItem ? resolveItemMainCategory(matchedItem) : undefined);
+      tx.isTransfer
+        ? undefined
+        : subMatch?.category ||
+          (tx.categoryId ? MAIN_CATEGORIES.find((c) => c.id === tx.categoryId) : undefined) ||
+          (matchedItem ? resolveItemMainCategory(matchedItem) : undefined);
 
     const title =
       (lang === 'bg'
         ? tx.subcategoryNameBg || tx.subcategoryNameEn
         : tx.subcategoryNameEn || tx.subcategoryNameBg) ||
+      (tx.isTransfer ? t.txTransferBadge : '') ||
       (matchedItem ? getItemLabel(matchedItem, lang) : '') ||
       (subMatch ? getSubcategoryName(subMatch.subcategory, lang) : tx.lineItemId);
 
@@ -303,11 +350,25 @@ export function TransactionsView({
   const filteredTransactions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = transactions.filter((tx) => {
-      if (typeFilter === 'expenses' && tx.group !== 'bills' && tx.group !== 'variable') {
-        return false;
+      if (typeFilter === 'transfer') {
+        if (!tx.isTransfer) return false;
+      } else if (typeFilter === 'expenses') {
+        if (tx.isTransfer || (tx.group !== 'bills' && tx.group !== 'variable')) {
+          return false;
+        }
+      } else if (typeFilter === 'income') {
+        if (tx.isTransfer || tx.group !== 'income') return false;
+      } else if (typeFilter === 'savings') {
+        if (tx.isTransfer || tx.group !== 'savings') return false;
       }
-      if (typeFilter === 'income' && tx.group !== 'income') return false;
-      if (typeFilter === 'savings' && tx.group !== 'savings') return false;
+
+      if (accountFilter !== 'all') {
+        const txAcc = tx.accountId || ACCOUNT_ID_DEBIT;
+        const matchesSource = txAcc === accountFilter;
+        const matchesDest = Boolean(tx.isTransfer && tx.toAccountId === accountFilter);
+        if (!matchesSource && !matchesDest) return false;
+      }
+
       if (dayFilter && tx.date !== dayFilter) return false;
 
       const meta = resolveTxMeta(tx);
@@ -317,11 +378,15 @@ export function TransactionsView({
 
       if (!q) return true;
       const catName = meta.mainCat ? getMainCategoryName(meta.mainCat, lang).toLowerCase() : '';
-      const groupName = getGroupTitle(tx.group, lang).toLowerCase();
+      const groupName = tx.isTransfer
+        ? t.txTransferBadge.toLowerCase()
+        : getGroupTitle(tx.group, lang).toLowerCase();
+      const accName = getAccountShortLabel(tx.accountId, lang).toLowerCase();
       return (
         meta.title.toLowerCase().includes(q) ||
         catName.includes(q) ||
         groupName.includes(q) ||
+        accName.includes(q) ||
         (tx.note || '').toLowerCase().includes(q) ||
         tx.date.includes(q)
       );
@@ -345,9 +410,20 @@ export function TransactionsView({
       });
     }
     return sorted;
-  }, [transactions, typeFilter, categoryFilter, dayFilter, searchQuery, sortBy, itemById, lang]);
+  }, [
+    transactions,
+    typeFilter,
+    accountFilter,
+    categoryFilter,
+    dayFilter,
+    searchQuery,
+    sortBy,
+    itemById,
+    lang,
+    t.txTransferBadge,
+  ]);
 
-  // Daily grouped view (when sorting by newest or oldest)
+  // Daily grouped view (transfers excluded from daily income/outflow totals)
   const groupedDays = useMemo(() => {
     if (sortBy === 'highest') return null;
 
@@ -361,20 +437,22 @@ export function TransactionsView({
 
     for (const tx of filteredTransactions) {
       if (!byDate[tx.date]) {
-        const bucket = {
+        const dayBucket = {
           date: tx.date,
           items: [],
           incomeTotal: 0,
           outflowTotal: 0,
         };
-        byDate[tx.date] = bucket;
-        groups.push(bucket);
+        byDate[tx.date] = dayBucket;
+        groups.push(dayBucket);
       }
       byDate[tx.date].items.push(tx);
-      if (tx.group === 'income') {
-        byDate[tx.date].incomeTotal = round2(byDate[tx.date].incomeTotal + tx.amount);
-      } else {
-        byDate[tx.date].outflowTotal = round2(byDate[tx.date].outflowTotal + tx.amount);
+      if (!tx.isTransfer) {
+        if (tx.group === 'income') {
+          byDate[tx.date].incomeTotal = round2(byDate[tx.date].incomeTotal + tx.amount);
+        } else {
+          byDate[tx.date].outflowTotal = round2(byDate[tx.date].outflowTotal + tx.amount);
+        }
       }
     }
     return groups;
@@ -382,9 +460,51 @@ export function TransactionsView({
 
   function updateGroupWithBucket(nextGroup: BudgetGroup) {
     setGroup(nextGroup);
+    if (nextGroup === 'income') {
+      setAccountId(ACCOUNT_ID_DEBIT);
+    }
     if (!bucketManual) {
       setBucket(deriveMoneyBucket(nextGroup));
     }
+  }
+
+  function handleModeSwitch(nextMode: ComposerMode) {
+    setTxMode(nextMode);
+    if (nextMode === 'income') {
+      updateGroupWithBucket('income');
+      setAccountId(ACCOUNT_ID_DEBIT);
+      const incomeCat = MAIN_CATEGORIES.find((c) => c.group === 'income');
+      if (incomeCat && selectedCategoryId !== incomeCat.id) {
+        setSelectedCategoryId(incomeCat.id);
+        setSelectedSubcategoryId(incomeCat.subcategories[0]?.id ?? '');
+      }
+    } else if (nextMode === 'expense') {
+      if (group === 'income') {
+        updateGroupWithBucket('variable');
+      }
+      if (selectedCategory?.group === 'income') {
+        setSelectedCategoryId('');
+        setSelectedSubcategoryId('');
+      }
+    }
+  }
+
+  function applyTransferTemplate(kind: 'atm' | 'repay') {
+    setTxMode('transfer');
+    if (kind === 'atm') {
+      setFromAccountId(ACCOUNT_ID_DEBIT);
+      setToAccountId(ACCOUNT_ID_CASH);
+      if (!note.trim()) {
+        setNote(t.txTemplateAtm);
+      }
+    } else {
+      setFromAccountId(ACCOUNT_ID_DEBIT);
+      setToAccountId(ACCOUNT_ID_CREDIT);
+      if (!note.trim()) {
+        setNote(t.txTemplateCardRepay);
+      }
+    }
+    requestAnimationFrame(() => amountInputRef.current?.focus());
   }
 
   function getBucketLabel(b: MoneyBucket): string {
@@ -395,11 +515,15 @@ export function TransactionsView({
 
   function resetForm() {
     setEditingTx(null);
+    setTxMode('expense');
     setPickerMode('taxonomy');
     setGroup('variable');
     setBucket(deriveMoneyBucket('variable'));
     setBucketManual(false);
     setStatus('cleared');
+    setAccountId(ACCOUNT_ID_DEBIT);
+    setFromAccountId(ACCOUNT_ID_DEBIT);
+    setToAccountId(ACCOUNT_ID_CASH);
     setSelectedCategoryId('');
     setSelectedSubcategoryId('');
     setTaxonomySearch('');
@@ -410,14 +534,25 @@ export function TransactionsView({
 
   function startEditing(tx: TransactionEntry) {
     setEditingTx(tx);
-    setGroup(tx.group);
-    setBucket(tx.bucket ?? deriveMoneyBucket(tx.group));
-    setBucketManual(true);
-    setStatus(tx.status ?? 'cleared');
     setAmountStr(String(tx.amount));
     setDate(tx.date);
     setNote(tx.note || '');
     setTaxonomySearch('');
+    setStatus(tx.status ?? 'cleared');
+
+    if (tx.isTransfer) {
+      setTxMode('transfer');
+      setFromAccountId(tx.accountId || ACCOUNT_ID_DEBIT);
+      setToAccountId(tx.toAccountId || ACCOUNT_ID_CASH);
+      requestAnimationFrame(() => amountInputRef.current?.focus());
+      return;
+    }
+
+    setTxMode(tx.group === 'income' ? 'income' : 'expense');
+    setGroup(tx.group);
+    setBucket(tx.bucket ?? deriveMoneyBucket(tx.group));
+    setBucketManual(true);
+    setAccountId(tx.accountId || ACCOUNT_ID_DEBIT);
 
     const matchedItem = itemById[tx.lineItemId];
     const subMatch = findSubcategoryById(tx.subcategoryId || matchedItem?.subcategoryId);
@@ -446,7 +581,9 @@ export function TransactionsView({
     setPickerMode('taxonomy');
     setSelectedCategoryId(cat.id);
     setSelectedSubcategoryId(sub.id);
-    updateGroupWithBucket(mapCategoryGroupToLedgerGroup(cat.group));
+    const mappedGroup = mapCategoryGroupToLedgerGroup(cat.group);
+    setTxMode(mappedGroup === 'income' ? 'income' : 'expense');
+    updateGroupWithBucket(mappedGroup);
     setTaxonomySearch('');
     requestAnimationFrame(() => {
       amountInputRef.current?.focus();
@@ -461,7 +598,9 @@ export function TransactionsView({
     }
     const cat = MAIN_CATEGORIES.find((c) => c.id === nextCatId);
     if (cat) {
-      updateGroupWithBucket(mapCategoryGroupToLedgerGroup(cat.group));
+      const mappedGroup = mapCategoryGroupToLedgerGroup(cat.group);
+      setTxMode(mappedGroup === 'income' ? 'income' : 'expense');
+      updateGroupWithBucket(mappedGroup);
       if (cat.subcategories.length === 1) {
         setSelectedSubcategoryId(cat.subcategories[0].id);
       } else {
@@ -477,7 +616,9 @@ export function TransactionsView({
     parsedAmount > 0 &&
     date.length === 10 &&
     !saving &&
-    (pickerMode === 'existing'
+    (txMode === 'transfer'
+      ? fromAccountId !== toAccountId
+      : pickerMode === 'existing'
       ? Boolean(selectedExistingItem)
       : Boolean(selectedCategory && selectedSubcategory));
 
@@ -488,7 +629,33 @@ export function TransactionsView({
     try {
       let payload: TransactionFormPayload | null = null;
 
-      if (pickerMode === 'existing' && selectedExistingItem) {
+      if (txMode === 'transfer') {
+        const isAtm =
+          fromAccountId === ACCOUNT_ID_DEBIT && toAccountId === ACCOUNT_ID_CASH;
+        const isRepay = toAccountId === ACCOUNT_ID_CREDIT;
+        payload = {
+          lineItemId: 'internal_transfer',
+          group: 'variable',
+          bucket: 'living',
+          status: 'cleared',
+          accountId: fromAccountId,
+          isTransfer: true,
+          toAccountId,
+          amount: parsedAmount,
+          note,
+          date,
+          subcategoryNameEn: isAtm
+            ? 'ATM Cash Withdrawal'
+            : isRepay
+            ? 'Credit Card Repayment'
+            : 'Internal Transfer',
+          subcategoryNameBg: isAtm
+            ? 'Теглене на кеш от карта'
+            : isRepay
+            ? 'Погасяване на кредитна карта'
+            : 'Вътрешен трансфер',
+        };
+      } else if (pickerMode === 'existing' && selectedExistingItem) {
         const cat = resolveItemMainCategory(selectedExistingItem);
         const subMatch = findSubcategoryById(selectedExistingItem.subcategoryId);
         payload = {
@@ -496,6 +663,7 @@ export function TransactionsView({
           group,
           bucket,
           status,
+          accountId,
           amount: parsedAmount,
           note,
           date,
@@ -511,6 +679,7 @@ export function TransactionsView({
             group,
             bucket,
             status,
+            accountId,
             amount: parsedAmount,
             note,
             date,
@@ -524,6 +693,7 @@ export function TransactionsView({
             group,
             bucket,
             status,
+            accountId,
             amount: parsedAmount,
             note,
             date,
@@ -557,14 +727,31 @@ export function TransactionsView({
   }
 
   function handleExportCsv() {
-    const header = ['Date', 'Section', 'Bucket', 'Status', 'MainCategory', 'Item', 'AmountEUR', 'Note'];
+    const header = [
+      'Date',
+      'Section',
+      'Account',
+      'TransferTo',
+      'Bucket',
+      'Status',
+      'MainCategory',
+      'Item',
+      'AmountEUR',
+      'Note',
+    ];
     const rows = filteredTransactions.map((tx) => {
       const meta = resolveTxMeta(tx);
       const catName = meta.mainCat ? getMainCategoryName(meta.mainCat, lang) : '';
-      const signed = tx.group === 'income' ? tx.amount.toFixed(2) : (-tx.amount).toFixed(2);
+      const signed = tx.isTransfer
+        ? tx.amount.toFixed(2)
+        : tx.group === 'income'
+        ? tx.amount.toFixed(2)
+        : (-tx.amount).toFixed(2);
       return [
         tx.date,
-        tx.group,
+        tx.isTransfer ? 'transfer' : tx.group,
+        getAccountShortLabel(tx.accountId, lang),
+        tx.isTransfer ? getAccountShortLabel(tx.toAccountId, lang) : '',
         tx.bucket ?? deriveMoneyBucket(tx.group),
         tx.status ?? 'cleared',
         `"${catName.replace(/"/g, '""')}"`,
@@ -588,6 +775,7 @@ export function TransactionsView({
 
   const hasActiveFilters =
     typeFilter !== 'all' ||
+    accountFilter !== 'all' ||
     categoryFilter !== 'all' ||
     dayFilter !== '' ||
     searchQuery.trim() !== '';
@@ -597,6 +785,14 @@ export function TransactionsView({
     const isEditingThis = editingTx?.id === tx.id;
     const txStatus: TransactionStatus = tx.status ?? 'cleared';
     const txBucket: MoneyBucket = tx.bucket ?? deriveMoneyBucket(tx.group);
+    const txAccountType = getAccountTypeById(tx.accountId);
+
+    const accountBadgeStyle =
+      txAccountType === 'credit'
+        ? 'border-[#77216F]/30 bg-[#77216F]/10 text-[#77216F] dark:border-[#D47CD0]/35 dark:bg-[#D47CD0]/15 dark:text-[#D47CD0]'
+        : txAccountType === 'cash'
+        ? 'border-[#0E8420]/30 bg-[#0E8420]/10 text-[#0E8420] dark:border-[#26A269]/35 dark:bg-[#26A269]/15 dark:text-[#26A269]'
+        : 'border-[#DEDAD6] bg-[#F5F3F1] text-[#2B2929] dark:border-[#3D3D3D] dark:bg-[#1E1E1E] dark:text-[#DEDDDA]';
 
     return (
       <div
@@ -608,15 +804,36 @@ export function TransactionsView({
         }`}
       >
         <div className="min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            {meta.mainCat && (
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            {tx.isTransfer ? (
+              <ArrowLeftRight className="w-3.5 h-3.5 text-[#3584E4] shrink-0" />
+            ) : meta.mainCat ? (
               <span
                 className="w-2.5 h-2.5 rounded-xs shrink-0"
                 style={{ backgroundColor: meta.mainCat.color }}
                 title={getMainCategoryName(meta.mainCat, lang)}
               />
-            )}
+            ) : null}
+
             <p className="text-sm font-medium truncate">{meta.title}</p>
+
+            {/* Payment Account Badge */}
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium shrink-0 ${accountBadgeStyle}`}
+            >
+              {renderAccountIcon(tx.accountId, 'w-3 h-3 shrink-0')}
+              <span>
+                {tx.isTransfer
+                  ? `${getAccountShortLabel(tx.accountId, lang)} → ${getAccountShortLabel(tx.toAccountId, lang)}`
+                  : getAccountShortLabel(tx.accountId, lang)}
+              </span>
+            </span>
+
+            {tx.isTransfer && (
+              <span className="px-1.5 py-0.5 rounded-sm bg-[#3584E4]/12 text-[#3584E4] text-[10px] font-semibold uppercase tracking-wide shrink-0">
+                {t.txTransferBadge}
+              </span>
+            )}
           </div>
 
           <p className="text-xs text-[#5E5C64] dark:text-[#9A9996] truncate mt-0.5">
@@ -626,18 +843,22 @@ export function TransactionsView({
                 <span aria-hidden="true"> · </span>
               </>
             )}
-            {meta.mainCat && (
+            {!tx.isTransfer && meta.mainCat && (
               <>
                 <span>{getMainCategoryName(meta.mainCat, lang)}</span>
                 <span aria-hidden="true"> · </span>
               </>
             )}
-            <span>{getGroupTitle(tx.group, lang)}</span>
-            <span aria-hidden="true"> · </span>
-            <span>{getBucketLabel(txBucket)}</span>
+            {!tx.isTransfer && (
+              <>
+                <span>{getGroupTitle(tx.group, lang)}</span>
+                <span aria-hidden="true"> · </span>
+                <span>{getBucketLabel(txBucket)}</span>
+              </>
+            )}
             {tx.note && (
               <>
-                <span aria-hidden="true"> · </span>
+                {!tx.isTransfer && <span aria-hidden="true"> · </span>}
                 <span>{tx.note}</span>
               </>
             )}
@@ -645,7 +866,7 @@ export function TransactionsView({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {onToggleStatus && (
+          {onToggleStatus && !tx.isTransfer && (
             <button
               type="button"
               onClick={async () => {
@@ -665,14 +886,22 @@ export function TransactionsView({
 
           <span
             className={`font-mono tabular-nums text-sm font-bold whitespace-nowrap ${
-              tx.group === 'income'
+              tx.isTransfer
+                ? 'text-[#3584E4]'
+                : tx.group === 'income'
                 ? 'text-[#0E8420] dark:text-[#26A269]'
                 : tx.group === 'savings'
                 ? 'text-[#77216F] dark:text-[#D47CD0]'
                 : ''
             }`}
           >
-            {tx.group === 'income' ? '+' : tx.group === 'savings' ? '' : '-'}
+            {tx.isTransfer
+              ? ''
+              : tx.group === 'income'
+              ? '+'
+              : tx.group === 'savings'
+              ? ''
+              : '-'}
             {formatEUR(tx.amount, lang)}
           </span>
 
@@ -731,7 +960,7 @@ export function TransactionsView({
         </button>
       </section>
 
-      {/* 4-Column Summary KPI Strip */}
+      {/* 4-Column Summary KPI Strip (Transfers excluded) */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-5">
           <div className="flex items-center justify-between gap-2 mb-2">
@@ -830,254 +1059,425 @@ export function TransactionsView({
           </div>
 
           <form onSubmit={handleSubmit} className="p-5 space-y-4">
-            {/* Section Segmented Toggle */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-1 p-1 rounded-lg bg-[#F5F3F1] dark:bg-[#1B1B1B]">
-              {GROUPS.map((g) => (
-                <button
-                  key={g}
-                  type="button"
-                  onClick={() => updateGroupWithBucket(g)}
-                  className={`min-h-[36px] px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors truncate cursor-pointer ${
-                    group === g
-                      ? g === 'income'
-                        ? 'bg-[#0E8420] text-white'
-                        : g === 'savings'
-                        ? 'bg-[#77216F] text-white'
-                        : 'bg-[#E95420] text-white'
-                      : 'text-[#5E5C64] dark:text-[#9A9996] hover:text-[#2B2929] dark:hover:text-white'
-                  }`}
-                >
-                  {getGroupTitle(g, lang)}
-                </button>
-              ))}
+            {/* Primary 3-Tab Mode Selector: Expense | Income | Transfer */}
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#F5F3F1] dark:bg-[#1B1B1B]">
+              <button
+                type="button"
+                onClick={() => handleModeSwitch('expense')}
+                className={`min-h-[36px] px-2 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  txMode === 'expense'
+                    ? 'bg-[#E95420] text-white'
+                    : 'text-[#5E5C64] dark:text-[#9A9996] hover:text-[#2B2929] dark:hover:text-white'
+                }`}
+              >
+                {t.txModeExpense}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleModeSwitch('income')}
+                className={`min-h-[36px] px-2 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  txMode === 'income'
+                    ? 'bg-[#0E8420] text-white'
+                    : 'text-[#5E5C64] dark:text-[#9A9996] hover:text-[#2B2929] dark:hover:text-white'
+                }`}
+              >
+                {t.txModeIncome}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleModeSwitch('transfer')}
+                className={`min-h-[36px] px-2 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  txMode === 'transfer'
+                    ? 'bg-[#3584E4] text-white'
+                    : 'text-[#5E5C64] dark:text-[#9A9996] hover:text-[#2B2929] dark:hover:text-white'
+                }`}
+              >
+                {t.txModeTransfer}
+              </button>
             </div>
 
-            {/* Search EN/BG Subcategories */}
-            <div>
-              <div className="relative">
-                <Search className="w-4 h-4 text-[#77767B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={taxonomySearch}
-                  onChange={(e) => setTaxonomySearch(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && searchMatches.length > 0) {
-                      e.preventDefault();
-                      applySubcategory(
-                        searchMatches[0].category,
-                        searchMatches[0].subcategory
-                      );
-                    }
-                  }}
-                  placeholder={t.searchCategoriesPlaceholder}
-                  className="w-full min-h-[40px] pl-9 pr-3 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-[#F7F6F5] dark:bg-[#1B1B1B] text-xs focus:outline-none focus:ring-2 focus:ring-[#E95420]"
-                />
-              </div>
-
-              {searchMatches.length > 0 && (
-                <div className="mt-1.5 max-h-44 overflow-y-auto rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#1B1B1B] divide-y divide-[#ECE9E6] dark:divide-[#2F2F2F]">
-                  {searchMatches.map(({ category, subcategory }) => (
+            {txMode === 'transfer' ? (
+              <div className="space-y-4">
+                {/* Transfer Quick Templates */}
+                <div>
+                  <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1.5">
+                    {t.txTransferTemplates}
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2">
                     <button
-                      key={subcategory.id}
                       type="button"
-                      onClick={() => applySubcategory(category, subcategory)}
-                      className="w-full px-3 py-2 text-left hover:bg-[#F5F3F1] dark:hover:bg-[#2C2C2C] flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
+                      onClick={() => applyTransferTemplate('atm')}
+                      className="min-h-[38px] px-3 py-2 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-[#F7F6F5] dark:bg-[#1B1B1B] hover:border-[#3584E4] text-xs font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className="w-2.5 h-2.5 rounded-xs shrink-0"
-                          style={{ backgroundColor: category.color }}
-                        />
-                        <span className="font-medium truncate">
-                          {getSubcategoryName(subcategory, lang)}
-                        </span>
-                      </div>
+                      <span className="flex items-center gap-2 truncate">
+                        <Banknote className="w-3.5 h-3.5 text-[#0E8420] dark:text-[#26A269] shrink-0" />
+                        <span className="truncate">{t.txTemplateAtm}</span>
+                      </span>
                       <span className="text-[11px] text-[#5E5C64] dark:text-[#9A9996] shrink-0">
-                        {getMainCategoryName(category, lang)}
+                        {t.accountDebitShort} → {t.accountCashShort}
                       </span>
                     </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Picker Mode Switch: All Categories vs Month Lines */}
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#F5F3F1] dark:bg-[#1B1B1B]">
-              <button
-                type="button"
-                onClick={() => setPickerMode('taxonomy')}
-                className={`min-h-[34px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  pickerMode === 'taxonomy'
-                    ? 'bg-white dark:bg-[#383838] text-[#2B2929] dark:text-white shadow-xs'
-                    : 'text-[#5E5C64] dark:text-[#9A9996]'
-                }`}
-              >
-                {t.quickEntryModeTaxonomy}
-              </button>
-              <button
-                type="button"
-                onClick={() => setPickerMode('existing')}
-                className={`min-h-[34px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  pickerMode === 'existing'
-                    ? 'bg-white dark:bg-[#383838] text-[#2B2929] dark:text-white shadow-xs'
-                    : 'text-[#5E5C64] dark:text-[#9A9996]'
-                }`}
-              >
-                {t.quickEntryModeExisting}
-              </button>
-            </div>
-
-            {pickerMode === 'taxonomy' ? (
-              <div className="space-y-2.5">
-                <div>
-                  <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1">
-                    {t.mainCategoryLabel}
-                  </label>
-                  <div className="relative flex items-center">
-                    {selectedCategory && (
-                      <span
-                        className="w-2.5 h-2.5 rounded-xs absolute left-3 pointer-events-none"
-                        style={{ backgroundColor: selectedCategory.color }}
-                      />
-                    )}
-                    <select
-                      value={selectedCategoryId}
-                      onChange={(e) => handleMainCategoryChange(e.target.value)}
-                      className={`w-full min-h-[42px] pr-3 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#1B1B1B] text-sm focus:outline-none focus:ring-2 focus:ring-[#E95420] ${
-                        selectedCategory ? 'pl-8' : 'pl-3'
-                      }`}
+                    <button
+                      type="button"
+                      onClick={() => applyTransferTemplate('repay')}
+                      className="min-h-[38px] px-3 py-2 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-[#F7F6F5] dark:bg-[#1B1B1B] hover:border-[#3584E4] text-xs font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer"
                     >
-                      <option value="">{t.mainCategoryLabel}...</option>
-                      {orderedCategories.map((cat) => (
-                        <option key={cat.id} value={cat.id}>
-                          {getMainCategoryName(cat, lang)}
+                      <span className="flex items-center gap-2 truncate">
+                        <CreditCard className="w-3.5 h-3.5 text-[#77216F] dark:text-[#D47CD0] shrink-0" />
+                        <span className="truncate">{t.txTemplateCardRepay}</span>
+                      </span>
+                      <span className="text-[11px] text-[#5E5C64] dark:text-[#9A9996] shrink-0">
+                        {t.accountDebitShort} → {t.accountCreditShort}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* From Account */}
+                <div>
+                  <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1.5">
+                    {t.txFromAccountLabel}
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {ACCOUNT_OPTIONS.map(({ id, short, Icon }) => {
+                      const selected = fromAccountId === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            setFromAccountId(id);
+                            if (toAccountId === id) {
+                              const fallback = ACCOUNT_OPTIONS.find((o) => o.id !== id);
+                              if (fallback) setToAccountId(fallback.id);
+                            }
+                          }}
+                          className={`min-h-[38px] px-2 py-1.5 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                            selected
+                              ? 'border-[#3584E4] bg-[#3584E4]/12 text-[#3584E4]'
+                              : 'border-[#DEDAD6] dark:border-[#3D3D3D] bg-[#F7F6F5] dark:bg-[#1B1B1B] text-[#5E5C64] dark:text-[#C0BFBC]'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{short}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* To Account */}
+                <div>
+                  <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1.5">
+                    {t.txToAccountLabel}
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {ACCOUNT_OPTIONS.map(({ id, short, Icon }) => {
+                      const selected = toAccountId === id;
+                      const disabled = fromAccountId === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => setToAccountId(id)}
+                          className={`min-h-[38px] px-2 py-1.5 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-35 cursor-pointer ${
+                            selected
+                              ? 'border-[#3584E4] bg-[#3584E4]/12 text-[#3584E4]'
+                              : 'border-[#DEDAD6] dark:border-[#3D3D3D] bg-[#F7F6F5] dark:bg-[#1B1B1B] text-[#5E5C64] dark:text-[#C0BFBC]'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{short}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-[#3584E4]/25 bg-[#3584E4]/8 px-3 py-2 text-[11px] text-[#3584E4] leading-relaxed">
+                  {t.txTransferExcludedHint}
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Expense Sub-Group Toggle (Variable / Bills / Savings) */}
+                {txMode === 'expense' && (
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#F5F3F1] dark:bg-[#1B1B1B]">
+                    {EXPENSE_GROUPS.map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => updateGroupWithBucket(g)}
+                        className={`min-h-[34px] px-2 py-1 rounded-md text-xs font-medium transition-colors truncate cursor-pointer ${
+                          group === g
+                            ? g === 'savings'
+                              ? 'bg-[#77216F] text-white'
+                              : 'bg-[#E95420] text-white'
+                            : 'text-[#5E5C64] dark:text-[#9A9996] hover:text-[#2B2929] dark:hover:text-white'
+                        }`}
+                      >
+                        {getGroupTitle(g, lang)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Payment Account Selector */}
+                <div>
+                  <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1.5">
+                    {t.txAccountLabel}
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {ACCOUNT_OPTIONS.map(({ id, short, Icon }) => {
+                      const selected = accountId === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setAccountId(id)}
+                          className={`min-h-[38px] px-2 py-1.5 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                            selected
+                              ? 'border-[#E95420] bg-[#E95420]/10 text-[#E95420]'
+                              : 'border-[#DEDAD6] dark:border-[#3D3D3D] bg-[#F7F6F5] dark:bg-[#1B1B1B] text-[#5E5C64] dark:text-[#C0BFBC] hover:text-[#2B2929] dark:hover:text-white'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{short}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Search EN/BG Subcategories */}
+                <div>
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-[#77767B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      value={taxonomySearch}
+                      onChange={(e) => setTaxonomySearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && searchMatches.length > 0) {
+                          e.preventDefault();
+                          applySubcategory(
+                            searchMatches[0].category,
+                            searchMatches[0].subcategory
+                          );
+                        }
+                      }}
+                      placeholder={t.searchCategoriesPlaceholder}
+                      className="w-full min-h-[40px] pl-9 pr-3 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-[#F7F6F5] dark:bg-[#1B1B1B] text-xs focus:outline-none focus:ring-2 focus:ring-[#E95420]"
+                    />
+                  </div>
+
+                  {searchMatches.length > 0 && (
+                    <div className="mt-1.5 max-h-44 overflow-y-auto rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#1B1B1B] divide-y divide-[#ECE9E6] dark:divide-[#2F2F2F]">
+                      {searchMatches.map(({ category, subcategory }) => (
+                        <button
+                          key={subcategory.id}
+                          type="button"
+                          onClick={() => applySubcategory(category, subcategory)}
+                          className="w-full px-3 py-2 text-left hover:bg-[#F5F3F1] dark:hover:bg-[#2C2C2C] flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-2.5 h-2.5 rounded-xs shrink-0"
+                              style={{ backgroundColor: category.color }}
+                            />
+                            <span className="font-medium truncate">
+                              {getSubcategoryName(subcategory, lang)}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-[#5E5C64] dark:text-[#9A9996] shrink-0">
+                            {getMainCategoryName(category, lang)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Picker Mode Switch: All Categories vs Month Lines */}
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#F5F3F1] dark:bg-[#1B1B1B]">
+                  <button
+                    type="button"
+                    onClick={() => setPickerMode('taxonomy')}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      pickerMode === 'taxonomy'
+                        ? 'bg-white dark:bg-[#383838] text-[#2B2929] dark:text-white shadow-xs'
+                        : 'text-[#5E5C64] dark:text-[#9A9996]'
+                    }`}
+                  >
+                    {t.quickEntryModeTaxonomy}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPickerMode('existing')}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      pickerMode === 'existing'
+                        ? 'bg-white dark:bg-[#383838] text-[#2B2929] dark:text-white shadow-xs'
+                        : 'text-[#5E5C64] dark:text-[#9A9996]'
+                    }`}
+                  >
+                    {t.quickEntryModeExisting}
+                  </button>
+                </div>
+
+                {pickerMode === 'taxonomy' ? (
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1">
+                        {t.mainCategoryLabel}
+                      </label>
+                      <div className="relative flex items-center">
+                        {selectedCategory && (
+                          <span
+                            className="w-2.5 h-2.5 rounded-xs absolute left-3 pointer-events-none"
+                            style={{ backgroundColor: selectedCategory.color }}
+                          />
+                        )}
+                        <select
+                          value={selectedCategoryId}
+                          onChange={(e) => handleMainCategoryChange(e.target.value)}
+                          className={`w-full min-h-[42px] pr-3 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#1B1B1B] text-sm focus:outline-none focus:ring-2 focus:ring-[#E95420] ${
+                            selectedCategory ? 'pl-8' : 'pl-3'
+                          }`}
+                        >
+                          <option value="">{t.mainCategoryLabel}...</option>
+                          {orderedCategories.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {getMainCategoryName(cat, lang)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1">
+                        {t.subcategoryLabel}
+                      </label>
+                      <select
+                        value={selectedSubcategoryId}
+                        disabled={!selectedCategory}
+                        onChange={(e) => {
+                          setSelectedSubcategoryId(e.target.value);
+                          if (e.target.value) {
+                            requestAnimationFrame(() => amountInputRef.current?.focus());
+                          }
+                        }}
+                        className="w-full min-h-[42px] px-3 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#1B1B1B] text-sm focus:outline-none focus:ring-2 focus:ring-[#E95420] disabled:opacity-50"
+                      >
+                        <option value="">{t.selectSubcategoryPrompt}</option>
+                        {(selectedCategory?.subcategories || []).map((sub) => (
+                          <option key={sub.id} value={sub.id}>
+                            {getSubcategoryName(sub, lang)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {selectedCategory && selectedSubcategory && (
+                      <div className="rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-[#F7F6F5] dark:bg-[#1F1F1F] px-3 py-2 space-y-0.5">
+                        <div className="flex items-center gap-1.5 text-xs font-medium">
+                          <span
+                            className="w-2.5 h-2.5 rounded-xs shrink-0"
+                            style={{ backgroundColor: selectedCategory.color }}
+                          />
+                          <span className="text-[#5E5C64] dark:text-[#9A9996] truncate">
+                            {getMainCategoryName(selectedCategory, lang)}
+                          </span>
+                          <ChevronRight className="w-3.5 h-3.5 text-[#77767B] shrink-0" />
+                          <span className="truncate">
+                            {getSubcategoryName(selectedSubcategory, lang)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#5E5C64] dark:text-[#9A9996] font-mono tabular-nums truncate">
+                          {matchedExistingFromTaxonomy
+                            ? `${t.quickEntryMatchedExisting}: ${getItemLabel(matchedExistingFromTaxonomy, lang)}`
+                            : `${t.quickEntryWillCreate}: ${getSubcategoryName(selectedSubcategory, lang)}`}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1">
+                      {t.entryCategory}
+                    </label>
+                    <select
+                      value={lineItemId}
+                      onChange={(e) => setLineItemId(e.target.value)}
+                      className="w-full min-h-[42px] px-3 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#1B1B1B] text-sm focus:outline-none focus:ring-2 focus:ring-[#E95420]"
+                    >
+                      {filteredItemsForGroup.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {getItemLabel(item, lang)}
                         </option>
                       ))}
                     </select>
                   </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1">
-                    {t.subcategoryLabel}
-                  </label>
-                  <select
-                    value={selectedSubcategoryId}
-                    disabled={!selectedCategory}
-                    onChange={(e) => {
-                      setSelectedSubcategoryId(e.target.value);
-                      if (e.target.value) {
-                        requestAnimationFrame(() => amountInputRef.current?.focus());
-                      }
-                    }}
-                    className="w-full min-h-[42px] px-3 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#1B1B1B] text-sm focus:outline-none focus:ring-2 focus:ring-[#E95420] disabled:opacity-50"
-                  >
-                    <option value="">{t.selectSubcategoryPrompt}</option>
-                    {(selectedCategory?.subcategories || []).map((sub) => (
-                      <option key={sub.id} value={sub.id}>
-                        {getSubcategoryName(sub, lang)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {selectedCategory && selectedSubcategory && (
-                  <div className="rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-[#F7F6F5] dark:bg-[#1F1F1F] px-3 py-2 space-y-0.5">
-                    <div className="flex items-center gap-1.5 text-xs font-medium">
-                      <span
-                        className="w-2.5 h-2.5 rounded-xs shrink-0"
-                        style={{ backgroundColor: selectedCategory.color }}
-                      />
-                      <span className="text-[#5E5C64] dark:text-[#9A9996] truncate">
-                        {getMainCategoryName(selectedCategory, lang)}
-                      </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-[#77767B] shrink-0" />
-                      <span className="truncate">
-                        {getSubcategoryName(selectedSubcategory, lang)}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#5E5C64] dark:text-[#9A9996] font-mono tabular-nums truncate">
-                      {matchedExistingFromTaxonomy
-                        ? `${t.quickEntryMatchedExisting}: ${getItemLabel(matchedExistingFromTaxonomy, lang)}`
-                        : `${t.quickEntryWillCreate}: ${getSubcategoryName(selectedSubcategory, lang)}`}
-                    </p>
-                  </div>
                 )}
-              </div>
-            ) : (
-              <div>
-                <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1">
-                  {t.entryCategory}
-                </label>
-                <select
-                  value={lineItemId}
-                  onChange={(e) => setLineItemId(e.target.value)}
-                  className="w-full min-h-[42px] px-3 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#1B1B1B] text-sm focus:outline-none focus:ring-2 focus:ring-[#E95420]"
-                >
-                  {filteredItemsForGroup.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {getItemLabel(item, lang)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
 
-            {/* Forecast Status (Cleared / Upcoming) & Virtual Bucket */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1">
-                  {t.txStatusLabel}
-                </label>
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#F5F3F1] dark:bg-[#1B1B1B]">
-                  <button
-                    type="button"
-                    onClick={() => setStatus('cleared')}
-                    className={`min-h-[34px] px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                      status === 'cleared'
-                        ? 'bg-[#0E8420] text-white'
-                        : 'text-[#5E5C64] dark:text-[#9A9996]'
-                    }`}
-                  >
-                    {t.txStatusCleared}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStatus('upcoming')}
-                    className={`min-h-[34px] px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                      status === 'upcoming'
-                        ? 'bg-[#E99002] text-white'
-                        : 'text-[#5E5C64] dark:text-[#9A9996]'
-                    }`}
-                  >
-                    {t.txStatusUpcoming}
-                  </button>
+                {/* Forecast Status (Cleared / Upcoming) & Virtual Bucket */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1">
+                      {t.txStatusLabel}
+                    </label>
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#F5F3F1] dark:bg-[#1B1B1B]">
+                      <button
+                        type="button"
+                        onClick={() => setStatus('cleared')}
+                        className={`min-h-[34px] px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                          status === 'cleared'
+                            ? 'bg-[#0E8420] text-white'
+                            : 'text-[#5E5C64] dark:text-[#9A9996]'
+                        }`}
+                      >
+                        {t.txStatusCleared}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStatus('upcoming')}
+                        className={`min-h-[34px] px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                          status === 'upcoming'
+                            ? 'bg-[#E99002] text-white'
+                            : 'text-[#5E5C64] dark:text-[#9A9996]'
+                        }`}
+                      >
+                        {t.txStatusUpcoming}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="tx-bucket"
+                      className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1"
+                    >
+                      {t.txBucketLabel}
+                    </label>
+                    <select
+                      id="tx-bucket"
+                      value={bucket}
+                      onChange={(e) => {
+                        setBucket(e.target.value as MoneyBucket);
+                        setBucketManual(true);
+                      }}
+                      className="w-full min-h-[42px] px-3 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#1B1B1B] text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#E95420]"
+                    >
+                      <option value="living">{t.bucketLiving}</option>
+                      <option value="bills">{t.bucketBills}</option>
+                      <option value="savings">{t.bucketSavings}</option>
+                    </select>
+                  </div>
                 </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="tx-bucket"
-                  className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1"
-                >
-                  {t.txBucketLabel}
-                </label>
-                <select
-                  id="tx-bucket"
-                  value={bucket}
-                  onChange={(e) => {
-                    setBucket(e.target.value as MoneyBucket);
-                    setBucketManual(true);
-                  }}
-                  className="w-full min-h-[42px] px-3 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#1B1B1B] text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#E95420]"
-                >
-                  <option value="living">{t.bucketLiving}</option>
-                  <option value="bills">{t.bucketBills}</option>
-                  <option value="savings">{t.bucketSavings}</option>
-                </select>
-              </div>
-            </div>
+              </>
+            )}
 
             {/* Amount + Date */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1149,7 +1549,11 @@ export function TransactionsView({
                 maxLength={180}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder={t.entryNotePlaceholder}
+                placeholder={
+                  txMode === 'transfer'
+                    ? t.txTransferNotePlaceholder
+                    : t.entryNotePlaceholder
+                }
                 className="w-full min-h-[42px] px-3.5 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#1B1B1B] text-sm focus:outline-none focus:ring-2 focus:ring-[#E95420]"
               />
             </div>
@@ -1157,9 +1561,19 @@ export function TransactionsView({
             <button
               type="submit"
               disabled={!canSubmit}
-              className="w-full min-h-[44px] px-4 py-2 rounded-lg bg-[#E95420] hover:bg-[#D34615] text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
+              className={`w-full min-h-[44px] px-4 py-2 rounded-lg text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer ${
+                txMode === 'transfer'
+                  ? 'bg-[#3584E4] hover:bg-[#286EC4]'
+                  : txMode === 'income'
+                  ? 'bg-[#0E8420] hover:bg-[#0B6B19]'
+                  : 'bg-[#E95420] hover:bg-[#D34615]'
+              }`}
             >
-              <Plus className="w-4 h-4" />
+              {txMode === 'transfer' ? (
+                <ArrowLeftRight className="w-4 h-4" />
+              ) : (
+                <Plus className="w-4 h-4" />
+              )}
               <span>{saving ? t.saving : editingTx ? t.txUpdateBtn : t.saveEntry}</span>
             </button>
           </form>
@@ -1170,27 +1584,57 @@ export function TransactionsView({
           {/* Toolbar */}
           <div className="bg-[#F7F6F5] dark:bg-[#242424] border-b border-[#DEDAD6] dark:border-[#3D3D3D] px-4 sm:px-5 py-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center p-0.5 rounded-lg bg-[#E6E3DF] dark:bg-[#1B1B1B]">
-                {(['all', 'expenses', 'income', 'savings'] as const).map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setTypeFilter(key)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                      typeFilter === key
-                        ? 'bg-white dark:bg-[#383838] text-[#2B2929] dark:text-white shadow-xs'
-                        : 'text-[#5E5C64] dark:text-[#9A9996]'
-                    }`}
-                  >
-                    {key === 'all'
-                      ? t.txFilterAll
-                      : key === 'expenses'
-                      ? t.txFilterExpenses
-                      : key === 'income'
-                      ? t.txFilterIncome
-                      : t.txFilterSavings}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Type Filter */}
+                <div className="flex items-center p-0.5 rounded-lg bg-[#E6E3DF] dark:bg-[#1B1B1B] overflow-x-auto">
+                  {(['all', 'expenses', 'income', 'savings', 'transfer'] as const).map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setTypeFilter(key)}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                        typeFilter === key
+                          ? 'bg-white dark:bg-[#383838] text-[#2B2929] dark:text-white shadow-xs'
+                          : 'text-[#5E5C64] dark:text-[#9A9996]'
+                      }`}
+                    >
+                      {key === 'all'
+                        ? t.txFilterAll
+                        : key === 'expenses'
+                        ? t.txFilterExpenses
+                        : key === 'income'
+                        ? t.txFilterIncome
+                        : key === 'savings'
+                        ? t.txFilterSavings
+                        : t.txFilterTransfer}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Account Filter */}
+                <div className="flex items-center p-0.5 rounded-lg bg-[#E6E3DF] dark:bg-[#1B1B1B] overflow-x-auto">
+                  {(
+                    [
+                      { key: 'all', label: t.txFilterAll },
+                      { key: ACCOUNT_ID_DEBIT, label: t.accountDebitShort },
+                      { key: ACCOUNT_ID_CREDIT, label: t.accountCreditShort },
+                      { key: ACCOUNT_ID_CASH, label: t.accountCashShort },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setAccountFilter(opt.key)}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                        accountFilter === opt.key
+                          ? 'bg-white dark:bg-[#383838] text-[#E95420] shadow-xs'
+                          : 'text-[#5E5C64] dark:text-[#9A9996]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <select
@@ -1292,6 +1736,7 @@ export function TransactionsView({
                   type="button"
                   onClick={() => {
                     setTypeFilter('all');
+                    setAccountFilter('all');
                     setCategoryFilter('all');
                     setDayFilter('');
                     setSearchQuery('');

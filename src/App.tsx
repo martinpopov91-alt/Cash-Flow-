@@ -38,6 +38,10 @@ export default function App() {
     currentMonth,
     transactions,
     txLoading,
+    baseAccounts,
+    accounts,
+    accountSummary,
+    updateBaseAccounts,
     createMonth,
     updateLineItem,
     addLineItem,
@@ -168,7 +172,11 @@ export default function App() {
         <DashboardView
           month={currentMonth}
           transactions={transactions}
+          accounts={accounts}
+          baseAccounts={baseAccounts}
+          accountSummary={accountSummary}
           lang={activeLanguage}
+          onSaveBaseAccounts={updateBaseAccounts}
           onQuickEntry={openQuickEntry}
           onToggleTransactionStatus={(tx) =>
             toggleTransactionStatus(currentMonth.monthKey, tx)

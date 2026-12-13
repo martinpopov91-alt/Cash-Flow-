@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownRight,
+  ArrowLeftRight,
   ArrowUpRight,
   CheckCircle2,
   Clock3,
@@ -14,6 +15,7 @@ import {
   Language,
   MoneyBucket,
   MonthlyBudget,
+  PaymentAccount,
   TransactionEntry,
   TransactionStatus,
 } from '../types/budget';
@@ -35,10 +37,12 @@ import {
   calculateCashFlowForecast,
   deriveMoneyBucket,
 } from '../lib/cashFlowForecast';
+import { getAccountShortLabel } from '../lib/accounts';
 
 interface CashFlowForecastSectionProps {
   month: MonthlyBudget;
   transactions: TransactionEntry[];
+  accounts: PaymentAccount[];
   lang: Language;
   onToggleTransactionStatus: (tx: TransactionEntry) => Promise<void>;
   onQuickEntry: (group?: BudgetGroup, itemId?: string) => void;
@@ -48,6 +52,7 @@ interface CashFlowForecastSectionProps {
 export function CashFlowForecastSection({
   month,
   transactions,
+  accounts,
   lang,
   onToggleTransactionStatus,
   onQuickEntry,
@@ -63,8 +68,9 @@ export function CashFlowForecastSection({
       calculateCashFlowForecast({
         transactions,
         monthKey: month.monthKey,
+        accounts,
       }),
-    [transactions, month.monthKey]
+    [transactions, month.monthKey, accounts]
   );
 
   const itemById = useMemo(() => {
@@ -416,25 +422,50 @@ export function CashFlowForecastSection({
           </div>
 
           <div className="p-5 flex-1 flex flex-col justify-between divide-y divide-[#ECE9E6] dark:divide-[#3A3A3A]">
-            {/* 1. Current Balance from Logged Income */}
-            <div className="pb-3.5 flex items-start justify-between gap-3">
+            {/* 1. Liquid Cash (Debit Card + Cash) */}
+            <div className="pb-3 flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-sm font-medium">{t.forecastCurrentBank}</p>
+                <p className="text-sm font-medium">{t.accountsLiquidCashLabel}</p>
                 <p className="text-[11px] text-[#5E5C64] dark:text-[#9A9996] mt-0.5">
-                  {t.forecastCurrentBankFormula}
-                </p>
-                <p className="text-[11px] font-mono tabular-nums text-[#5E5C64] dark:text-[#9A9996] mt-1">
-                  {formatEUR(forecast.clearedIncome, lang)} −{' '}
-                  {formatEUR(forecast.clearedExpenses, lang)}
+                  {t.forecastLiquidCashFormula}
                 </p>
               </div>
               <span className="font-mono tabular-nums text-sm font-bold whitespace-nowrap">
-                {formatEUR(forecast.currentBankBalance, lang)}
+                {formatEUR(forecast.liquidCash, lang)}
               </span>
             </div>
 
-            {/* 2. (+) Expected Income (Upcoming) */}
-            <div className="py-3.5 flex items-center justify-between gap-3">
+            {/* 2. (−) Credit Card Debt to Cover */}
+            <div className="py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-5 h-5 rounded-md bg-[#C7162B]/10 dark:bg-[#FF7B89]/15 text-[#C7162B] dark:text-[#FF7B89] font-mono font-bold text-xs flex items-center justify-center shrink-0">
+                  −
+                </span>
+                <span className="text-sm truncate">{t.forecastCreditDebtRow}</span>
+              </div>
+              <span
+                className={`font-mono tabular-nums text-sm font-bold whitespace-nowrap ${
+                  forecast.creditCardDebt > 0
+                    ? 'text-[#C7162B] dark:text-[#FF7B89]'
+                    : 'text-[#5E5C64] dark:text-[#9A9996]'
+                }`}
+              >
+                −{formatEUR(forecast.creditCardDebt, lang)}
+              </span>
+            </div>
+
+            {/* Intermediate: Net Real Cash */}
+            <div className="py-2.5 flex items-center justify-between gap-3 bg-[#FAF9F8] dark:bg-[#242424] -mx-5 px-5">
+              <span className="text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC]">
+                {t.forecastNetWorthRow}
+              </span>
+              <span className="font-mono tabular-nums text-xs font-bold whitespace-nowrap">
+                {formatEUR(forecast.netWorth, lang)}
+              </span>
+            </div>
+
+            {/* 3. (+) Expected Income (Upcoming) */}
+            <div className="py-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-5 h-5 rounded-md bg-[#0E8420]/10 dark:bg-[#26A269]/15 text-[#0E8420] dark:text-[#26A269] font-mono font-bold text-xs flex items-center justify-center shrink-0">
                   +
@@ -446,8 +477,8 @@ export function CashFlowForecastSection({
               </span>
             </div>
 
-            {/* 3. (−) Upcoming Bills & Fixed Costs */}
-            <div className="py-3.5 flex items-center justify-between gap-3">
+            {/* 4. (−) Upcoming Bills & Fixed Costs */}
+            <div className="py-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-5 h-5 rounded-md bg-[#E95420]/10 text-[#E95420] font-mono font-bold text-xs flex items-center justify-center shrink-0">
                   −
@@ -460,7 +491,7 @@ export function CashFlowForecastSection({
             </div>
 
             {/* Intermediate: Projected End-of-Month Balance */}
-            <div className="py-3 flex items-center justify-between gap-3 bg-[#FAF9F8] dark:bg-[#242424] -mx-5 px-5">
+            <div className="py-2.5 flex items-center justify-between gap-3 bg-[#FAF9F8] dark:bg-[#242424] -mx-5 px-5">
               <span className="text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC]">
                 {t.forecastProjectedBeforeSavings}
               </span>
@@ -469,8 +500,8 @@ export function CashFlowForecastSection({
               </span>
             </div>
 
-            {/* 4. (−) Scheduled Savings Transfers */}
-            <div className="py-3.5 flex items-center justify-between gap-3">
+            {/* 5. (−) Scheduled Savings Transfers */}
+            <div className="py-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-5 h-5 rounded-md bg-[#77216F]/10 dark:bg-[#D47CD0]/15 text-[#77216F] dark:text-[#D47CD0] font-mono font-bold text-xs flex items-center justify-center shrink-0">
                   −
@@ -482,8 +513,8 @@ export function CashFlowForecastSection({
               </span>
             </div>
 
-            {/* 5. (=) Remaining to Live With */}
-            <div className="pt-4 flex items-center justify-between gap-3">
+            {/* 6. (=) Remaining to Live With */}
+            <div className="pt-3.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-5 h-5 rounded-md bg-[#2B2929] dark:bg-[#EEEEEC] text-white dark:text-[#1D1D1D] font-mono font-bold text-xs flex items-center justify-center shrink-0">
                   =
@@ -550,7 +581,9 @@ export function CashFlowForecastSection({
                 className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 hover:bg-[#F7F6F5] dark:hover:bg-[#333333] transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  {tx.group === 'income' ? (
+                  {tx.isTransfer ? (
+                    <ArrowLeftRight className="w-4 h-4 text-[#3584E4] shrink-0" />
+                  ) : tx.group === 'income' ? (
                     <ArrowUpRight className="w-4 h-4 text-[#0E8420] dark:text-[#26A269] shrink-0" />
                   ) : (
                     <ArrowDownRight className="w-4 h-4 text-[#E95420] shrink-0" />
@@ -558,7 +591,7 @@ export function CashFlowForecastSection({
 
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 min-w-0">
-                      {display.mainCat && (
+                      {!tx.isTransfer && display.mainCat && (
                         <span
                           className="w-2.5 h-2.5 rounded-xs shrink-0"
                           style={{ backgroundColor: display.mainCat.color }}
@@ -570,9 +603,20 @@ export function CashFlowForecastSection({
                     <p className="text-xs text-[#5E5C64] dark:text-[#9A9996] truncate">
                       <span className="font-mono tabular-nums">{tx.date}</span>
                       <span aria-hidden="true"> · </span>
-                      <span>{getBucketLabel(txBucket)}</span>
-                      <span aria-hidden="true"> · </span>
-                      <span>{getGroupTitle(tx.group, lang)}</span>
+                      {tx.isTransfer ? (
+                        <span>
+                          {t.txTransferBadge}: {getAccountShortLabel(tx.accountId, lang)} →{' '}
+                          {getAccountShortLabel(tx.toAccountId, lang)}
+                        </span>
+                      ) : (
+                        <>
+                          <span>{getAccountShortLabel(tx.accountId, lang)}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span>{getBucketLabel(txBucket)}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span>{getGroupTitle(tx.group, lang)}</span>
+                        </>
+                      )}
                       {tx.note ? (
                         <>
                           <span aria-hidden="true"> · </span>
@@ -586,14 +630,22 @@ export function CashFlowForecastSection({
                 <div className="flex items-center gap-2.5 shrink-0">
                   <span
                     className={`font-mono tabular-nums text-sm font-bold whitespace-nowrap ${
-                      tx.group === 'income'
+                      tx.isTransfer
+                        ? 'text-[#3584E4]'
+                        : tx.group === 'income'
                         ? 'text-[#0E8420] dark:text-[#26A269]'
                         : tx.group === 'savings'
                         ? 'text-[#77216F] dark:text-[#D47CD0]'
                         : ''
                     }`}
                   >
-                    {tx.group === 'income' ? '+' : tx.group === 'savings' ? '' : '−'}
+                    {tx.isTransfer
+                      ? ''
+                      : tx.group === 'income'
+                      ? '+'
+                      : tx.group === 'savings'
+                      ? ''
+                      : '−'}
                     {formatEUR(tx.amount, lang)}
                   </span>
 

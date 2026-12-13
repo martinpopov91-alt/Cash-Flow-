@@ -64,6 +64,16 @@ export interface MonthlyBudget {
   updatedAt?: unknown;
 }
 
+export type AccountType = 'debit' | 'credit' | 'cash';
+
+export interface PaymentAccount {
+  id: string;
+  name: string;
+  type: AccountType;
+  balance: number;
+  creditLimit?: number;
+}
+
 export interface TransactionEntry {
   id: string;
   ownerId: string;
@@ -72,6 +82,9 @@ export interface TransactionEntry {
   group: BudgetGroup;
   bucket: MoneyBucket;
   status: TransactionStatus;
+  accountId: string;
+  isTransfer?: boolean;
+  toAccountId?: string;
   amount: number;
   note: string;
   date: string; // YYYY-MM-DD

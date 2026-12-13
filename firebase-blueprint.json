@@ -115,6 +115,22 @@
           "enum": ["cleared", "upcoming"],
           "description": "Whether the transaction has cleared the bank or is upcoming"
         },
+        "accountId": {
+          "type": "string",
+          "description": "Payment account ID used for this transaction",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 64
+        },
+        "isTransfer": {
+          "type": "boolean",
+          "description": "Whether this transaction is an internal transfer between own accounts"
+        },
+        "toAccountId": {
+          "type": "string",
+          "description": "Destination payment account ID for internal transfers",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 64
+        },
         "amount": {
           "type": "number",
           "description": "Transaction amount in EUR"

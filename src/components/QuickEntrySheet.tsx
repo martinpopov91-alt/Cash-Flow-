@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Search, X } from 'lucide-react';
+import { Banknote, ChevronRight, CreditCard, Landmark, Search, X } from 'lucide-react';
 import {
   BudgetGroup,
   BudgetLineItem,
@@ -9,6 +9,11 @@ import {
   MoneyBucket,
   TransactionStatus,
 } from '../types/budget';
+import {
+  ACCOUNT_ID_CASH,
+  ACCOUNT_ID_CREDIT,
+  ACCOUNT_ID_DEBIT,
+} from '../lib/accounts';
 import { TRANSLATIONS, getGroupTitle, getItemLabel } from '../i18n/translations';
 import {
   MAIN_CATEGORIES,
@@ -33,6 +38,7 @@ interface QuickEntrySheetProps {
     group: BudgetGroup;
     bucket: MoneyBucket;
     status: TransactionStatus;
+    accountId: string;
     amount: number;
     note: string;
     date: string;
@@ -72,6 +78,7 @@ export function QuickEntrySheet({
   const [bucket, setBucket] = useState<MoneyBucket>(() => deriveMoneyBucket(initialGroup));
   const [bucketManual, setBucketManual] = useState<boolean>(false);
   const [status, setStatus] = useState<TransactionStatus>('cleared');
+  const [accountId, setAccountId] = useState<string>(ACCOUNT_ID_DEBIT);
   const [lineItemId, setLineItemId] = useState<string>(initialItemId || '');
 
   // Cascading taxonomy picker state
@@ -161,6 +168,7 @@ export function QuickEntrySheet({
     setBucket(deriveMoneyBucket(initialGroup));
     setBucketManual(false);
     setStatus('cleared');
+    setAccountId(ACCOUNT_ID_DEBIT);
     setDate(getDefaultDateForMonth(monthKey));
     setAmountStr('');
     setNote('');
@@ -197,6 +205,9 @@ export function QuickEntrySheet({
 
   function updateGroupWithBucket(nextGroup: BudgetGroup) {
     setGroup(nextGroup);
+    if (nextGroup === 'income') {
+      setAccountId(ACCOUNT_ID_DEBIT);
+    }
     if (!bucketManual) {
       setBucket(deriveMoneyBucket(nextGroup));
     }
@@ -262,6 +273,7 @@ export function QuickEntrySheet({
           group,
           bucket,
           status,
+          accountId,
           amount: parsedAmount,
           note,
           date,
@@ -277,6 +289,7 @@ export function QuickEntrySheet({
             group,
             bucket,
             status,
+            accountId,
             amount: parsedAmount,
             note,
             date,
@@ -290,6 +303,7 @@ export function QuickEntrySheet({
             group,
             bucket,
             status,
+            accountId,
             amount: parsedAmount,
             note,
             date,
@@ -551,6 +565,37 @@ export function QuickEntrySheet({
                   {getGroupTitle(g, lang)}
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Payment Account Selector */}
+          <div>
+            <label className="block text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] mb-1.5">
+              {t.txAccountLabel}
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { id: ACCOUNT_ID_DEBIT, label: t.accountDebitShort, Icon: Landmark },
+                { id: ACCOUNT_ID_CREDIT, label: t.accountCreditShort, Icon: CreditCard },
+                { id: ACCOUNT_ID_CASH, label: t.accountCashShort, Icon: Banknote },
+              ].map(({ id, label, Icon }) => {
+                const selected = accountId === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setAccountId(id)}
+                    className={`min-h-[38px] px-2.5 py-1.5 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                      selected
+                        ? 'border-[#E95420] bg-[#E95420]/10 text-[#E95420]'
+                        : 'border-[#DEDAD6] dark:border-[#3D3D3D] bg-[#F7F6F5] dark:bg-[#1B1B1B] text-[#5E5C64] dark:text-[#C0BFBC] hover:text-[#2B2929] dark:hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

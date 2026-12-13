@@ -7,7 +7,6 @@ import {
 } from 'firebase/auth';
 import {
   collection,
-  deleteDoc,
   doc,
   getDoc,
   onSnapshot,
@@ -33,18 +32,54 @@ import {
   Language,
   MoneyBucket,
   MonthlyBudget,
+  PaymentAccount,
   ThemeMode,
   TransactionEntry,
   TransactionStatus,
   UserSettings,
 } from '../types/budget';
-import { createSeedMayItems } from '../data/seedTemplate';
+import {
+  createSampleMonthTransactions,
+  createSeedMayItems,
+} from '../data/seedTemplate';
 import {
   cloneMonthItemsWithoutCarryover,
   getCurrentMonthKey,
   round2,
 } from '../lib/calculations';
 import { deriveMoneyBucket } from '../lib/cashFlowForecast';
+import {
+  ACCOUNT_ID_CASH,
+  ACCOUNT_ID_DEBIT,
+  computeAccountSummary,
+  loadBaseAccounts,
+  migrateTransactionAccount,
+  recalculateAccountBalances,
+  saveBaseAccounts,
+} from '../lib/accounts';
+
+export interface TransactionPayloadInput {
+  lineItemId?: string;
+  group: BudgetGroup;
+  bucket?: MoneyBucket;
+  status?: TransactionStatus;
+  accountId?: string;
+  isTransfer?: boolean;
+  toAccountId?: string;
+  amount: number;
+  note: string;
+  date: string;
+  categoryId?: string;
+  subcategoryId?: string;
+  subcategoryNameEn?: string;
+  subcategoryNameBg?: string;
+  newItem?: {
+    labelEn: string;
+    labelBg: string;
+    categoryId: string;
+    subcategoryId?: string;
+  };
+}
 
 export function useBudgetData() {
   const [user, setUser] = useState<User | null>(null);
@@ -85,6 +120,31 @@ export function useBudgetData() {
   // Sync dark class onto <html>
   const activeTheme: ThemeMode = settings?.theme ?? localTheme;
   const activeLanguage: Language = settings?.language ?? localLanguage;
+
+  // Base PaymentAccounts persisted in localStorage (with migration)
+  const [baseAccounts, setBaseAccounts] = useState<PaymentAccount[]>(() =>
+    loadBaseAccounts(activeLanguage, null)
+  );
+
+  useEffect(() => {
+    setBaseAccounts(loadBaseAccounts(activeLanguage, user?.uid ?? null));
+  }, [activeLanguage, user?.uid]);
+
+  const updateBaseAccounts = useCallback(
+    (nextAccounts: PaymentAccount[]) => {
+      setBaseAccounts(nextAccounts);
+      saveBaseAccounts(nextAccounts, user?.uid ?? null);
+    },
+    [user?.uid]
+  );
+
+  // Recalculate live account balances from base accounts + cleared transactions
+  const accounts = useMemo(
+    () => recalculateAccountBalances(baseAccounts, transactions),
+    [baseAccounts, transactions]
+  );
+
+  const accountSummary = useMemo(() => computeAccountSummary(accounts), [accounts]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -236,12 +296,17 @@ export function useBudgetData() {
       (snapshot) => {
         const list: TransactionEntry[] = [];
         snapshot.forEach((d) => {
-          const raw = d.data() as Omit<TransactionEntry, 'id' | 'bucket' | 'status'> & {
+          const raw = d.data() as Omit<
+            TransactionEntry,
+            'id' | 'bucket' | 'status' | 'accountId'
+          > & {
             bucket?: MoneyBucket;
             status?: TransactionStatus;
+            accountId?: string;
           };
+          const migrated = migrateTransactionAccount(raw);
           list.push({
-            ...raw,
+            ...migrated,
             id: d.id,
             bucket: raw.bucket ?? deriveMoneyBucket(raw.group),
             status: raw.status ?? 'cleared',
@@ -252,6 +317,16 @@ export function useBudgetData() {
           return b.id.localeCompare(a.id);
         });
         setTransactions(list);
+        if (typeof window !== 'undefined') {
+          try {
+            window.localStorage.setItem(
+              `cf_tx_cache_${user.uid}_${selectedMonthKey}`,
+              JSON.stringify(list)
+            );
+          } catch {
+            // Ignore localStorage quota issues
+          }
+        }
         setTxLoading(false);
       },
       (err) => {
@@ -348,14 +423,13 @@ export function useBudgetData() {
       const year = Number(yStr);
       const month = Number(mStr);
 
-      // Find closest previous month (or latest available month) to copy recurring items without carryover
       const priorMonths = sortedMonths.filter((m) => m.monthKey < targetMonthKey);
       const sourceMonth =
         priorMonths.length > 0
           ? priorMonths[priorMonths.length - 1]
           : sortedMonths[sortedMonths.length - 1];
 
-      const items: BudgetLineItem[] =
+      let items: BudgetLineItem[] =
         mode === 'recurring' && sourceMonth
           ? cloneMonthItemsWithoutCarryover(sourceMonth.items)
           : mode === 'template'
@@ -367,16 +441,80 @@ export function useBudgetData() {
           : [];
 
       const path = `users/${user.uid}/months/${targetMonthKey}`;
+      const monthRef = doc(db, 'users', user.uid, 'months', targetMonthKey);
+
       try {
-        await setDoc(doc(db, 'users', user.uid, 'months', targetMonthKey), {
-          ownerId: user.uid,
-          monthKey: targetMonthKey,
-          year,
-          month,
-          items: items.slice(0, 100),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        if (mode === 'template') {
+          const sampleTxs = createSampleMonthTransactions();
+          // Reflect cleared non-transfer sample transactions in line item actuals
+          items = items.map((item) => {
+            const matchedSum = sampleTxs
+              .filter(
+                (tx) =>
+                  !tx.isTransfer &&
+                  tx.status === 'cleared' &&
+                  tx.lineItemId === item.id
+              )
+              .reduce((acc, tx) => round2(acc + tx.amount), 0);
+            return matchedSum > 0 ? { ...item, actualAmount: matchedSum } : item;
+          });
+
+          const batch = writeBatch(db);
+          batch.set(monthRef, {
+            ownerId: user.uid,
+            monthKey: targetMonthKey,
+            year,
+            month,
+            items: items.slice(0, 100),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+
+          sampleTxs.forEach((sample, idx) => {
+            const day = String(sample.dayOfMonth).padStart(2, '0');
+            const txId = `seed_${Date.now().toString(36)}_${idx}`;
+            const txRef = doc(
+              db,
+              'users',
+              user.uid,
+              'months',
+              targetMonthKey,
+              'transactions',
+              txId
+            );
+            batch.set(txRef, {
+              ownerId: user.uid,
+              monthKey: targetMonthKey,
+              lineItemId: sample.lineItemId,
+              group: sample.group,
+              bucket: sample.bucket,
+              status: sample.status,
+              accountId: sample.accountId,
+              ...(sample.isTransfer ? { isTransfer: true } : {}),
+              ...(sample.toAccountId ? { toAccountId: sample.toAccountId } : {}),
+              amount: sample.amount,
+              note: sample.note,
+              date: `${targetMonthKey}-${day}`,
+              ...(sample.categoryId ? { categoryId: sample.categoryId } : {}),
+              ...(sample.subcategoryId ? { subcategoryId: sample.subcategoryId } : {}),
+              subcategoryNameEn: sample.subcategoryNameEn,
+              subcategoryNameBg: sample.subcategoryNameBg,
+              createdAt: serverTimestamp(),
+            });
+          });
+
+          await batch.commit();
+        } else {
+          await setDoc(monthRef, {
+            ownerId: user.uid,
+            monthKey: targetMonthKey,
+            year,
+            month,
+            items: items.slice(0, 100),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, path);
       }
@@ -509,28 +647,7 @@ export function useBudgetData() {
   );
 
   const logTransaction = useCallback(
-    async (
-      monthKey: string,
-      payload: {
-        lineItemId?: string;
-        group: BudgetGroup;
-        bucket?: MoneyBucket;
-        status?: TransactionStatus;
-        amount: number;
-        note: string;
-        date: string;
-        categoryId?: string;
-        subcategoryId?: string;
-        subcategoryNameEn?: string;
-        subcategoryNameBg?: string;
-        newItem?: {
-          labelEn: string;
-          labelBg: string;
-          categoryId: string;
-          subcategoryId?: string;
-        };
-      }
-    ) => {
+    async (monthKey: string, payload: TransactionPayloadInput) => {
       if (!user) return;
       return enqueueMonthMutation(async () => {
         const target = monthsMapRef.current[monthKey];
@@ -541,6 +658,56 @@ export function useBudgetData() {
 
         const safeId = (val?: string) =>
           val && /^[a-zA-Z0-9_-]{1,64}$/.test(val) ? val : undefined;
+
+        const resolvedAccountId = safeId(payload.accountId) || ACCOUNT_ID_DEBIT;
+        const resolvedIsTransfer = Boolean(payload.isTransfer);
+        const resolvedToAccountId = resolvedIsTransfer
+          ? safeId(payload.toAccountId) || ACCOUNT_ID_CASH
+          : undefined;
+
+        if (resolvedIsTransfer && resolvedAccountId === resolvedToAccountId) {
+          return;
+        }
+
+        const txId = `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+        const txRef = doc(db, 'users', user.uid, 'months', monthKey, 'transactions', txId);
+        const monthRef = doc(db, 'users', user.uid, 'months', monthKey);
+
+        if (resolvedIsTransfer) {
+          const transferEn = (payload.subcategoryNameEn || 'Internal Transfer')
+            .trim()
+            .slice(0, 100);
+          const transferBg = (payload.subcategoryNameBg || 'Вътрешен трансфер')
+            .trim()
+            .slice(0, 100);
+
+          try {
+            await setDoc(txRef, {
+              ownerId: user.uid,
+              monthKey,
+              lineItemId: 'internal_transfer',
+              group: 'variable',
+              bucket: 'living',
+              status: payload.status ?? 'cleared',
+              accountId: resolvedAccountId,
+              isTransfer: true,
+              toAccountId: resolvedToAccountId,
+              amount: safeAmount,
+              note: payload.note.trim().slice(0, 200),
+              date: payload.date,
+              subcategoryNameEn: transferEn,
+              subcategoryNameBg: transferBg,
+              createdAt: serverTimestamp(),
+            });
+          } catch (err) {
+            handleFirestoreError(
+              err,
+              OperationType.WRITE,
+              `users/${user.uid}/months/${monthKey}/transactions/${txId}`
+            );
+          }
+          return;
+        }
 
         const selectedCategoryId = safeId(payload.categoryId || payload.newItem?.categoryId);
         const selectedSubcategoryId = safeId(
@@ -603,10 +770,6 @@ export function useBudgetData() {
           return;
         }
 
-        const txId = `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-        const txRef = doc(db, 'users', user.uid, 'months', monthKey, 'transactions', txId);
-        const monthRef = doc(db, 'users', user.uid, 'months', monthKey);
-
         const resolvedBucket: MoneyBucket = payload.bucket ?? deriveMoneyBucket(payload.group);
         const resolvedStatus: TransactionStatus = payload.status ?? 'cleared';
 
@@ -618,6 +781,7 @@ export function useBudgetData() {
           group: payload.group,
           bucket: resolvedBucket,
           status: resolvedStatus,
+          accountId: resolvedAccountId,
           amount: safeAmount,
           note: payload.note.trim().slice(0, 200),
           date: payload.date,
@@ -661,6 +825,21 @@ export function useBudgetData() {
         const txRef = doc(db, 'users', user.uid, 'months', monthKey, 'transactions', tx.id);
         const monthRef = doc(db, 'users', user.uid, 'months', monthKey);
 
+        if (tx.isTransfer) {
+          try {
+            const batch = writeBatch(db);
+            batch.delete(txRef);
+            await batch.commit();
+          } catch (err) {
+            handleFirestoreError(
+              err,
+              OperationType.DELETE,
+              `users/${user.uid}/months/${monthKey}/transactions/${tx.id}`
+            );
+          }
+          return;
+        }
+
         const updatedItems = target.items.map((item) =>
           item.id === tx.lineItemId
             ? { ...item, actualAmount: round2(Math.max(0, item.actualAmount - tx.amount)) }
@@ -694,29 +873,7 @@ export function useBudgetData() {
   );
 
   const updateTransaction = useCallback(
-    async (
-      monthKey: string,
-      oldTx: TransactionEntry,
-      payload: {
-        lineItemId?: string;
-        group: BudgetGroup;
-        bucket?: MoneyBucket;
-        status?: TransactionStatus;
-        amount: number;
-        note: string;
-        date: string;
-        categoryId?: string;
-        subcategoryId?: string;
-        subcategoryNameEn?: string;
-        subcategoryNameBg?: string;
-        newItem?: {
-          labelEn: string;
-          labelBg: string;
-          categoryId: string;
-          subcategoryId?: string;
-        };
-      }
-    ) => {
+    async (monthKey: string, oldTx: TransactionEntry, payload: TransactionPayloadInput) => {
       if (!user) return;
       return enqueueMonthMutation(async () => {
         const target = monthsMapRef.current[monthKey];
@@ -727,6 +884,81 @@ export function useBudgetData() {
 
         const safeId = (val?: string) =>
           val && /^[a-zA-Z0-9_-]{1,64}$/.test(val) ? val : undefined;
+
+        const resolvedAccountId =
+          safeId(payload.accountId) || oldTx.accountId || ACCOUNT_ID_DEBIT;
+        const resolvedIsTransfer = Boolean(payload.isTransfer);
+        const resolvedToAccountId = resolvedIsTransfer
+          ? safeId(payload.toAccountId) || oldTx.toAccountId || ACCOUNT_ID_CASH
+          : undefined;
+
+        if (resolvedIsTransfer && resolvedAccountId === resolvedToAccountId) {
+          return;
+        }
+
+        const txRef = doc(db, 'users', user.uid, 'months', monthKey, 'transactions', oldTx.id);
+        const monthRef = doc(db, 'users', user.uid, 'months', monthKey);
+
+        // First revert oldTx impact on budget line items if it wasn't a transfer
+        let nextItems = oldTx.isTransfer
+          ? target.items
+          : target.items.map((item) =>
+              item.id === oldTx.lineItemId
+                ? {
+                    ...item,
+                    actualAmount: round2(Math.max(0, item.actualAmount - oldTx.amount)),
+                  }
+                : item
+            );
+
+        if (resolvedIsTransfer) {
+          const transferEn = (payload.subcategoryNameEn || 'Internal Transfer')
+            .trim()
+            .slice(0, 100);
+          const transferBg = (payload.subcategoryNameBg || 'Вътрешен трансфер')
+            .trim()
+            .slice(0, 100);
+
+          const batch = writeBatch(db);
+          batch.update(txRef, {
+            lineItemId: 'internal_transfer',
+            group: 'variable',
+            bucket: 'living',
+            status: payload.status ?? oldTx.status ?? 'cleared',
+            accountId: resolvedAccountId,
+            isTransfer: true,
+            toAccountId: resolvedToAccountId,
+            amount: safeAmount,
+            note: payload.note.trim().slice(0, 200),
+            date: payload.date,
+            subcategoryNameEn: transferEn,
+            subcategoryNameBg: transferBg,
+          });
+          if (!oldTx.isTransfer) {
+            batch.update(monthRef, {
+              items: nextItems,
+              updatedAt: serverTimestamp(),
+            });
+          }
+
+          try {
+            await batch.commit();
+            if (!oldTx.isTransfer) {
+              monthsMapRef.current = {
+                ...monthsMapRef.current,
+                [monthKey]: { ...target, items: nextItems },
+              };
+              setMonthsMap(monthsMapRef.current);
+            }
+          } catch (err) {
+            handleFirestoreError(
+              err,
+              OperationType.UPDATE,
+              `users/${user.uid}/months/${monthKey}/transactions/${oldTx.id}`
+            );
+          }
+          return;
+        }
 
         const selectedCategoryId = safeId(payload.categoryId || payload.newItem?.categoryId);
         const selectedSubcategoryId = safeId(
@@ -742,12 +974,6 @@ export function useBudgetData() {
         let resolvedSubNameBg = (payload.subcategoryNameBg || payload.newItem?.labelBg || '')
           .trim()
           .slice(0, 100);
-
-        let nextItems = target.items.map((item) =>
-          item.id === oldTx.lineItemId
-            ? { ...item, actualAmount: round2(Math.max(0, item.actualAmount - oldTx.amount)) }
-            : item
-        );
 
         const existingTarget = resolvedLineItemId
           ? nextItems.find((i) => i.id === resolvedLineItemId)
@@ -800,9 +1026,6 @@ export function useBudgetData() {
           );
         }
 
-        const txRef = doc(db, 'users', user.uid, 'months', monthKey, 'transactions', oldTx.id);
-        const monthRef = doc(db, 'users', user.uid, 'months', monthKey);
-
         const resolvedBucket: MoneyBucket = payload.bucket ?? deriveMoneyBucket(payload.group);
         const resolvedStatus: TransactionStatus = payload.status ?? oldTx.status ?? 'cleared';
 
@@ -812,6 +1035,8 @@ export function useBudgetData() {
           group: payload.group,
           bucket: resolvedBucket,
           status: resolvedStatus,
+          accountId: resolvedAccountId,
+          isTransfer: false,
           amount: safeAmount,
           note: payload.note.trim().slice(0, 200),
           date: payload.date,
@@ -883,6 +1108,10 @@ export function useBudgetData() {
     currentMonth,
     transactions,
     txLoading,
+    baseAccounts,
+    accounts,
+    accountSummary,
+    updateBaseAccounts,
     createMonth,
     updateLineItem,
     addLineItem,

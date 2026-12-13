@@ -1,9 +1,15 @@
 import {
   BudgetGroup,
   MoneyBucket,
+  PaymentAccount,
   Transaction,
   TransactionStatus,
 } from '../types/budget';
+import {
+  ACCOUNT_ID_CREDIT,
+  ACCOUNT_ID_DEBIT,
+  computeAccountSummary,
+} from './accounts';
 
 export type ForecastHealthStatus = 'healthy' | 'low' | 'negative' | 'empty';
 
@@ -33,10 +39,15 @@ export interface CashFlowForecastResult {
   monthKey: string;
   clearedIncome: number;
   clearedExpenses: number;
+  clearedCashExpenses: number;
+  clearedCreditExpenses: number;
   upcomingIncome: number;
   totalLoggedIncome: number;
   upcomingUnpaidBills: number;
   upcomingSavings: number;
+  liquidCash: number;
+  creditCardDebt: number;
+  netWorth: number;
   currentBankBalance: number;
   projectedEndBalance: number;
   safeToSpend: number;
@@ -92,29 +103,39 @@ export function getRemainingDaysInMonth(
   if (monthKey > currentKey) {
     return totalDays;
   }
-  // For historical months, treat at least 1 day remaining for clean daily rate display
   return Math.max(1, Math.min(totalDays, totalDays - 15));
 }
 
 export function calculateCashFlowForecast(params: {
   transactions: readonly Transaction[];
   monthKey: string;
+  accounts?: readonly PaymentAccount[];
   referenceDate?: Date;
 }): CashFlowForecastResult {
   let clearedIncome = 0;
   let clearedLiving = 0;
   let clearedBills = 0;
   let clearedSavings = 0;
+  let clearedCashOutflows = 0;
+  let clearedCreditOutflows = 0;
 
   let upcomingIncome = 0;
   let upcomingBills = 0;
   let upcomingLiving = 0;
   let upcomingSavings = 0;
+  let nonTransferCount = 0;
 
   for (const tx of params.transactions) {
+    // Internal transfers between own accounts do NOT count as income or expenses
+    if (tx.isTransfer) {
+      continue;
+    }
+
+    nonTransferCount += 1;
     const amount = round2Exact(Math.max(0, tx.amount));
     const bucket: MoneyBucket = tx.bucket ?? deriveMoneyBucket(tx.group);
     const status: TransactionStatus = tx.status ?? 'cleared';
+    const accountId = tx.accountId || ACCOUNT_ID_DEBIT;
 
     if (tx.group === 'income') {
       if (status === 'cleared') {
@@ -126,6 +147,12 @@ export function calculateCashFlowForecast(params: {
     }
 
     if (status === 'cleared') {
+      if (accountId === ACCOUNT_ID_CREDIT) {
+        clearedCreditOutflows = round2Exact(clearedCreditOutflows + amount);
+      } else {
+        clearedCashOutflows = round2Exact(clearedCashOutflows + amount);
+      }
+
       if (bucket === 'bills') {
         clearedBills = round2Exact(clearedBills + amount);
       } else if (bucket === 'savings') {
@@ -144,28 +171,43 @@ export function calculateCashFlowForecast(params: {
     }
   }
 
-  // 1. Current Balance from Logged Income: Cleared Logged Income - Cleared Outflows
   const clearedExpenses = round2Exact(clearedLiving + clearedBills + clearedSavings);
-  const currentBankBalance = round2Exact(clearedIncome - clearedExpenses);
 
-  // 2. End-of-Month Projected Balance: Current Balance + Upcoming Logged Income - Upcoming Unpaid Bills
+  // Use live account balances when provided (Debit + Cash for liquidCash, Credit balance for creditCardDebt)
+  const accountSummary = params.accounts ? computeAccountSummary(params.accounts) : null;
+  const liquidCash = accountSummary
+    ? accountSummary.liquidCash
+    : round2Exact(clearedIncome - clearedCashOutflows);
+  const creditCardDebt = accountSummary
+    ? accountSummary.creditDebt
+    : clearedCreditOutflows;
+
+  const netWorth = round2Exact(liquidCash - creditCardDebt);
+  const currentBankBalance = netWorth;
+
+  // 2. End-of-Month Projected Balance: Net Cash (after credit card debt) + Upcoming Income - Upcoming Unpaid Bills
   const totalLoggedIncome = round2Exact(clearedIncome + upcomingIncome);
   const upcomingUnpaidBills = round2Exact(upcomingBills + upcomingLiving);
   const projectedEndBalance = round2Exact(
-    currentBankBalance + upcomingIncome - upcomingUnpaidBills
+    netWorth + upcomingIncome - upcomingUnpaidBills
   );
 
   // 3. Safe-to-Spend (Money Left to Live With): Projected Balance - Upcoming Scheduled Savings Transfers
   const safeToSpend = round2Exact(projectedEndBalance - upcomingSavings);
 
-  // 4. Daily Living Allowance: Safe-to-Spend / Remaining Days in Current Month (if > 0, else 0)
+  // 4. Daily Living Allowance
   const daysInMonth = getDaysInMonth(params.monthKey);
   const remainingDaysInMonth = getRemainingDaysInMonth(params.monthKey, params.referenceDate);
   const dailyLivingAllowance =
     safeToSpend > 0 ? round2Exact(safeToSpend / remainingDaysInMonth) : 0;
 
   let healthStatus: ForecastHealthStatus = 'healthy';
-  if (params.transactions.length === 0) {
+  if (
+    nonTransferCount === 0 &&
+    params.transactions.length === 0 &&
+    liquidCash === 0 &&
+    creditCardDebt === 0
+  ) {
     healthStatus = 'empty';
   } else if (safeToSpend < 0) {
     healthStatus = 'negative';
@@ -193,10 +235,15 @@ export function calculateCashFlowForecast(params: {
     monthKey: params.monthKey,
     clearedIncome,
     clearedExpenses,
+    clearedCashExpenses: clearedCashOutflows,
+    clearedCreditExpenses: clearedCreditOutflows,
     upcomingIncome,
     totalLoggedIncome,
     upcomingUnpaidBills,
     upcomingSavings,
+    liquidCash,
+    creditCardDebt,
+    netWorth,
     currentBankBalance,
     projectedEndBalance,
     safeToSpend,

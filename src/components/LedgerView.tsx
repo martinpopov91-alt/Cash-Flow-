@@ -36,6 +36,7 @@ interface LedgerViewProps {
     group: BudgetGroup;
     bucket?: MoneyBucket;
     status?: TransactionStatus;
+    accountId?: string;
     amount: number;
     note: string;
     date: string;
@@ -195,6 +196,7 @@ export function LedgerView({
       group: item.group,
       bucket: deriveMoneyBucket(item.group),
       status: 'cleared',
+      accountId: 'acc_debit',
       amount,
       note,
       date: getDefaultDateForMonth(month.monthKey),
