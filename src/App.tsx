@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { CreditCard, X } from 'lucide-react';
 import { ActiveTab, BudgetGroup } from './types/budget';
 import { useBudgetData } from './hooks/useBudgetData';
 import { TRANSLATIONS } from './i18n/translations';
@@ -14,6 +15,13 @@ import { QuickEntrySheet } from './components/QuickEntrySheet';
 import { AddItemModal } from './components/AddItemModal';
 import { TransactionsView } from './components/TransactionsView';
 import { SplashScreen } from './components/SplashScreen';
+import { StatementImportModal } from './components/StatementImportModal';
+import { JsonImportModal } from './components/JsonImportModal';
+import {
+  WALLET_BATCH_2026_12_18,
+  WALLET_BATCH_2026_12_STORAGE_KEY,
+} from './data/walletBatch202612';
+import { round2 } from './lib/calculations';
 
 export default function App() {
   const {
@@ -47,6 +55,8 @@ export default function App() {
     addLineItem,
     deleteLineItem,
     logTransaction,
+    bulkImportTransactions,
+    fetchExistingTransactionsForMonths,
     updateTransaction,
     toggleTransactionStatus,
     deleteTransaction,
@@ -62,9 +72,35 @@ export default function App() {
   const [addItemOpen, setAddItemOpen] = useState(false);
   const [addItemGroup, setAddItemGroup] = useState<BudgetGroup>('variable');
 
+  const [statementImportOpen, setStatementImportOpen] = useState(false);
+  const [jsonImportOpen, setJsonImportOpen] = useState(false);
+  const [walletBannerDismissed, setWalletBannerDismissed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem(WALLET_BATCH_2026_12_STORAGE_KEY) === '1';
+  });
+
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const t = TRANSLATIONS[activeLanguage];
+
+  const allWalletBatchAlreadySaved = useMemo(() => {
+    if (selectedMonthKey !== '2026-12' || transactions.length === 0) return false;
+    const sigs = new Set(
+      transactions.map(
+        (tx) => `${tx.date}|${round2(tx.amount).toFixed(2)}|${(tx.note || '').trim().toLowerCase()}`
+      )
+    );
+    return WALLET_BATCH_2026_12_18.every((item) =>
+      sigs.has(`${item.date}|${round2(item.amount).toFixed(2)}|${item.merchant.trim().toLowerCase()}`)
+    );
+  }, [selectedMonthKey, transactions]);
+
+  function dismissWalletBanner() {
+    setWalletBannerDismissed(true);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(WALLET_BATCH_2026_12_STORAGE_KEY, '1');
+    }
+  }
 
   function notify(msg: string) {
     setToastMessage(msg);
@@ -126,6 +162,48 @@ export default function App() {
       onToggleTheme={toggleTheme}
       onSignOut={signOut}
     >
+      {monthsLoaded && !walletBannerDismissed && !allWalletBatchAlreadySaved && (
+        <div className="mb-5 rounded-xl border border-[#E95420]/35 bg-[#E95420]/8 dark:bg-[#E95420]/12 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-[#E95420] text-white flex items-center justify-center shrink-0">
+              <CreditCard className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-semibold truncate">
+                {activeLanguage === 'bg'
+                  ? 'Готови за запис: 25 разхода от Mastercard Debit ••1771'
+                  : 'Ready to save: 25 expenses from Mastercard Debit ••1771'}
+              </p>
+              <p className="text-[11px] text-[#5E5C64] dark:text-[#C0BFBC] font-mono tabular-nums">
+                {activeLanguage === 'bg'
+                  ? '10–18 дек. 2026 · Общо €1,129.62'
+                  : 'Dec 10–18, 2026 · Total €1,129.62'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              type="button"
+              onClick={() => setStatementImportOpen(true)}
+              className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#E95420] hover:bg-[#D34615] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {activeLanguage === 'bg'
+                ? 'Преглед и запис в Транзакции'
+                : 'Review & Save to Transactions'}
+            </button>
+            <button
+              type="button"
+              onClick={dismissWalletBanner}
+              className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center text-[#5E5C64] hover:text-[#2B2929] dark:text-[#C0BFBC] dark:hover:text-white cursor-pointer"
+              aria-label={activeLanguage === 'bg' ? 'Скрий' : 'Dismiss'}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {!monthsLoaded ? (
         <div className="space-y-6 animate-pulse">
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -167,6 +245,7 @@ export default function App() {
             await createMonth(selectedMonthKey, 'template');
             notify(t.toastMonthCreated);
           }}
+          onOpenJsonImport={() => setJsonImportOpen(true)}
         />
       ) : activeTab === 'overview' ? (
         <DashboardView
@@ -205,6 +284,8 @@ export default function App() {
           onDeleteTransaction={(tx) =>
             deleteTransaction(currentMonth.monthKey, tx)
           }
+          onOpenStatementImport={() => setStatementImportOpen(true)}
+          onOpenJsonImport={() => setJsonImportOpen(true)}
           onNotify={notify}
         />
       ) : activeTab === 'ledger' ? (
@@ -273,6 +354,41 @@ export default function App() {
           />
         </>
       )}
+
+      <StatementImportModal
+        isOpen={statementImportOpen}
+        lang={activeLanguage}
+        existingTransactions={selectedMonthKey === '2026-12' ? transactions : []}
+        onImport={bulkImportTransactions}
+        onClose={() => setStatementImportOpen(false)}
+        onSuccess={(count) => {
+          dismissWalletBanner();
+          setSelectedMonthKey('2026-12');
+          setActiveTab('transactions');
+          notify(
+            activeLanguage === 'bg'
+              ? `Записани ${count} транзакции в Декември 2026`
+              : `Saved ${count} transactions to December 2026`
+          );
+        }}
+      />
+
+      <JsonImportModal
+        isOpen={jsonImportOpen}
+        lang={activeLanguage}
+        fetchExistingForMonths={fetchExistingTransactionsForMonths}
+        onImportMonth={bulkImportTransactions}
+        onClose={() => setJsonImportOpen(false)}
+        onSuccess={({ importedCount, skippedDuplicates, latestMonthKey, monthCount }) => {
+          setSelectedMonthKey(latestMonthKey);
+          setActiveTab('transactions');
+          notify(
+            activeLanguage === 'bg'
+              ? `Импортирани ${importedCount} записа (${monthCount} мес.)${skippedDuplicates > 0 ? ` · пропуснати ${skippedDuplicates} дубликата` : ''}`
+              : `Imported ${importedCount} entries (${monthCount} mo.)${skippedDuplicates > 0 ? ` · skipped ${skippedDuplicates} duplicate(s)` : ''}`
+          );
+        }}
+      />
 
       {toastMessage && (
         <div

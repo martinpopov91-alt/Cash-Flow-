@@ -88,6 +88,7 @@ export interface TransactionEntry {
   amount: number;
   note: string;
   date: string; // YYYY-MM-DD
+  time?: string; // HH:MM
   categoryId?: string;
   subcategoryId?: string;
   subcategoryNameEn?: string;

@@ -8,6 +8,7 @@ import {
   ChevronRight,
   CreditCard,
   Download,
+  FileJson,
   Landmark,
   Pencil,
   PiggyBank,
@@ -92,6 +93,8 @@ interface TransactionsViewProps {
   ) => Promise<void>;
   onToggleStatus?: (tx: TransactionEntry) => Promise<void>;
   onDeleteTransaction: (tx: TransactionEntry) => Promise<void>;
+  onOpenStatementImport?: () => void;
+  onOpenJsonImport?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -146,6 +149,8 @@ export function TransactionsView({
   onUpdateTransaction,
   onToggleStatus,
   onDeleteTransaction,
+  onOpenStatementImport,
+  onOpenJsonImport,
   onNotify,
 }: TransactionsViewProps) {
   const t = TRANSLATIONS[lang];
@@ -729,6 +734,7 @@ export function TransactionsView({
   function handleExportCsv() {
     const header = [
       'Date',
+      'Time',
       'Section',
       'Account',
       'TransferTo',
@@ -749,6 +755,7 @@ export function TransactionsView({
         : (-tx.amount).toFixed(2);
       return [
         tx.date,
+        tx.time || '',
         tx.isTransfer ? 'transfer' : tx.group,
         getAccountShortLabel(tx.accountId, lang),
         tx.isTransfer ? getAccountShortLabel(tx.toAccountId, lang) : '',
@@ -840,6 +847,12 @@ export function TransactionsView({
             {sortBy === 'highest' && (
               <>
                 <span className="font-mono tabular-nums">{tx.date}</span>
+                <span aria-hidden="true"> · </span>
+              </>
+            )}
+            {tx.time && (
+              <>
+                <span className="font-mono tabular-nums">{tx.time}</span>
                 <span aria-hidden="true"> · </span>
               </>
             )}
@@ -949,15 +962,39 @@ export function TransactionsView({
           <p className="text-xs text-[#5E5C64] dark:text-[#9A9996] mt-0.5">{t.txTabSubtitle}</p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          disabled={filteredTransactions.length === 0}
-          className="min-h-[38px] px-3.5 py-2 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#2C2C2C] text-xs font-medium flex items-center gap-2 hover:bg-[#F5F3F1] dark:hover:bg-[#383838] transition-colors disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5 text-[#E95420]" />
-          <span>{t.txExportCsv}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onOpenJsonImport && (
+            <button
+              type="button"
+              onClick={onOpenJsonImport}
+              className="min-h-[38px] px-3.5 py-2 rounded-lg bg-[#E95420] hover:bg-[#D34615] text-white text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileJson className="w-3.5 h-3.5" />
+              <span>{t.jsonImportBtn}</span>
+            </button>
+          )}
+
+          {onOpenStatementImport && (
+            <button
+              type="button"
+              onClick={onOpenStatementImport}
+              className="min-h-[38px] px-3.5 py-2 rounded-lg border border-[#E95420]/40 bg-[#E95420]/10 text-[#E95420] text-xs font-semibold flex items-center gap-2 hover:bg-[#E95420]/18 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>{lang === 'bg' ? 'Импорт (••1771)' : 'Import (••1771)'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={filteredTransactions.length === 0}
+            className="min-h-[38px] px-3.5 py-2 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#2C2C2C] text-xs font-medium flex items-center gap-2 hover:bg-[#F5F3F1] dark:hover:bg-[#383838] transition-colors disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#E95420]" />
+            <span>{t.txExportCsv}</span>
+          </button>
+        </div>
       </section>
 
       {/* 4-Column Summary KPI Strip (Transfers excluded) */}

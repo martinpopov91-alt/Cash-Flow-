@@ -84,7 +84,7 @@ service cloud.firestore {
     function isValidTransactionEntry(data, userId, monthId) {
       return data.keys().hasAll(['ownerId', 'monthKey', 'lineItemId', 'group', 'amount', 'note', 'date', 'createdAt'])
         && data.keys().hasOnly([
-          'ownerId', 'monthKey', 'lineItemId', 'group', 'amount', 'note', 'date', 'createdAt',
+          'ownerId', 'monthKey', 'lineItemId', 'group', 'amount', 'note', 'date', 'time', 'createdAt',
           'categoryId', 'subcategoryId', 'subcategoryNameEn', 'subcategoryNameBg',
           'bucket', 'status', 'accountId', 'isTransfer', 'toAccountId'
         ])
@@ -118,6 +118,7 @@ service cloud.firestore {
         && data.date is string
         && data.date.size() == 10
         && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (!('time' in data) || (data.time is string && data.time.size() == 5 && data.time.matches('^[0-9]{2}:[0-9]{2}$')))
         && (!('categoryId' in data) || (data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 64 && data.categoryId.matches('^[a-zA-Z0-9_\\-]+$')))
         && (!('subcategoryId' in data) || (data.subcategoryId is string && data.subcategoryId.size() >= 1 && data.subcategoryId.size() <= 64 && data.subcategoryId.matches('^[a-zA-Z0-9_\\-]+$')))
         && (!('subcategoryNameEn' in data) || (data.subcategoryNameEn is string && data.subcategoryNameEn.size() <= 100))
@@ -234,7 +235,7 @@ service cloud.firestore {
             && exists(/databases/$(database)/documents/users/$(userId)/months/$(monthId))
             && (
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'amount', 'note', 'date', 'lineItemId', 'group',
+                'amount', 'note', 'date', 'time', 'lineItemId', 'group',
                 'categoryId', 'subcategoryId', 'subcategoryNameEn', 'subcategoryNameBg',
                 'bucket', 'status', 'accountId', 'isTransfer', 'toAccountId'
               ])

@@ -10,6 +10,7 @@ import { round2Exact } from './cashFlowForecast';
 export const ACCOUNT_ID_DEBIT = 'acc_debit';
 export const ACCOUNT_ID_CASH = 'acc_cash';
 export const ACCOUNT_ID_CREDIT = 'acc_credit';
+export const ACCOUNT_ID_REVOLUT = 'acc_revolut';
 
 export const DEFAULT_CREDIT_LIMIT = 2000;
 
@@ -56,6 +57,7 @@ export function getAccountTypeById(accountId?: string): AccountType {
 }
 
 export function getAccountLabel(accountId: string | undefined, lang: Language): string {
+  if (accountId === ACCOUNT_ID_REVOLUT) return 'Revolut';
   const type = getAccountTypeById(accountId);
   if (type === 'credit') return lang === 'bg' ? 'Кредитна карта' : 'Credit Card';
   if (type === 'cash') return lang === 'bg' ? 'Кеш' : 'Cash';
@@ -63,6 +65,7 @@ export function getAccountLabel(accountId: string | undefined, lang: Language): 
 }
 
 export function getAccountShortLabel(accountId: string | undefined, lang: Language): string {
+  if (accountId === ACCOUNT_ID_REVOLUT) return 'Revolut';
   const type = getAccountTypeById(accountId);
   if (type === 'credit') return lang === 'bg' ? 'Кредитна' : 'Credit';
   if (type === 'cash') return lang === 'bg' ? 'Кеш' : 'Cash';
@@ -187,8 +190,8 @@ export function applyTransactionToAccounts(
   if (!sourceAcc) return next;
 
   if (tx.isTransfer && tx.toAccountId) {
+    if (tx.toAccountId === sourceAcc.id) return next;
     const destAcc = next.find((a) => a.id === tx.toAccountId);
-    if (!destAcc || destAcc.id === sourceAcc.id) return next;
 
     if (sourceAcc.type === 'credit') {
       sourceAcc.balance = round2Exact(sourceAcc.balance + amount);
@@ -196,10 +199,12 @@ export function applyTransactionToAccounts(
       sourceAcc.balance = round2Exact(sourceAcc.balance - amount);
     }
 
-    if (destAcc.type === 'credit') {
-      destAcc.balance = round2Exact(Math.max(0, destAcc.balance - amount));
-    } else {
-      destAcc.balance = round2Exact(destAcc.balance + amount);
+    if (destAcc) {
+      if (destAcc.type === 'credit') {
+        destAcc.balance = round2Exact(Math.max(0, destAcc.balance - amount));
+      } else {
+        destAcc.balance = round2Exact(destAcc.balance + amount);
+      }
     }
     return next;
   }

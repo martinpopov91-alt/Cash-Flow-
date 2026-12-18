@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarPlus, Copy, FilePlus2, LayoutTemplate } from 'lucide-react';
+import { CalendarPlus, Copy, FileJson, FilePlus2, LayoutTemplate } from 'lucide-react';
 import { Language } from '../types/budget';
 import { TRANSLATIONS, formatMonthTitle } from '../i18n/translations';
 
@@ -10,6 +10,7 @@ interface EmptyMonthStateProps {
   onInitializeBlank: () => Promise<void>;
   onInitializeFromRecurring: () => Promise<void>;
   onInitializeFromTemplate: () => Promise<void>;
+  onOpenJsonImport?: () => void;
 }
 
 export function EmptyMonthState({
@@ -19,6 +20,7 @@ export function EmptyMonthState({
   onInitializeBlank,
   onInitializeFromRecurring,
   onInitializeFromTemplate,
+  onOpenJsonImport,
 }: EmptyMonthStateProps) {
   const t = TRANSLATIONS[lang];
   const [creating, setCreating] = useState(false);
@@ -87,6 +89,18 @@ export function EmptyMonthState({
             <LayoutTemplate className="w-4 h-4" />
             <span>{creating ? t.initializing : t.initializeBlankBtn}</span>
           </button>
+
+          {onOpenJsonImport && (
+            <button
+              type="button"
+              disabled={creating}
+              onClick={onOpenJsonImport}
+              className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-lg border border-[#E95420]/40 bg-[#E95420]/10 text-[#E95420] hover:bg-[#E95420]/18 text-sm font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <FileJson className="w-4 h-4" />
+              <span>{t.jsonImportBtn}</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

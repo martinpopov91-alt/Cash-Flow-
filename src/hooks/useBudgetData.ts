@@ -9,6 +9,8 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -59,6 +61,7 @@ import {
 } from '../lib/accounts';
 
 export interface TransactionPayloadInput {
+  id?: string;
   lineItemId?: string;
   group: BudgetGroup;
   bucket?: MoneyBucket;
@@ -69,6 +72,7 @@ export interface TransactionPayloadInput {
   amount: number;
   note: string;
   date: string;
+  time?: string;
   categoryId?: string;
   subcategoryId?: string;
   subcategoryNameEn?: string;
@@ -111,9 +115,12 @@ export function useBudgetData() {
     monthsMapRef.current = monthsMap;
   }, [monthsMap]);
 
-  const enqueueMonthMutation = useCallback((task: () => Promise<void>): Promise<void> => {
+  const enqueueMonthMutation = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
     const run = monthMutationQueueRef.current.then(task, task);
-    monthMutationQueueRef.current = run.catch(() => {});
+    monthMutationQueueRef.current = run.then(
+      () => undefined,
+      () => undefined
+    );
     return run;
   }, []);
 
@@ -314,6 +321,9 @@ export function useBudgetData() {
         });
         list.sort((a, b) => {
           if (a.date !== b.date) return b.date.localeCompare(a.date);
+          const ta = a.time || '';
+          const tb = b.time || '';
+          if (ta !== tb) return tb.localeCompare(ta);
           return b.id.localeCompare(a.id);
         });
         setTransactions(list);
@@ -1086,6 +1096,334 @@ export function useBudgetData() {
     [user]
   );
 
+  const fetchExistingTransactionsForMonths = useCallback(
+    async (
+      monthKeys: string[]
+    ): Promise<Array<Pick<TransactionEntry, 'id' | 'date' | 'time' | 'amount' | 'note'>>> => {
+      if (!user || monthKeys.length === 0) return [];
+      const uniqueMonths = Array.from(new Set(monthKeys)).filter((mk) =>
+        /^[0-9]{4}-[0-9]{2}$/.test(mk)
+      );
+      const results: Array<Pick<TransactionEntry, 'id' | 'date' | 'time' | 'amount' | 'note'>> = [];
+
+      await Promise.all(
+        uniqueMonths.map(async (monthKey) => {
+          const txCol = collection(db, 'users', user.uid, 'months', monthKey, 'transactions');
+          try {
+            const snap = await getDocs(
+              query(txCol, where('ownerId', '==', user.uid), limit(500))
+            );
+            snap.forEach((d) => {
+              const data = d.data() as Partial<TransactionEntry>;
+              results.push({
+                id: d.id,
+                date: data.date || '',
+                ...(typeof data.time === 'string' && data.time ? { time: data.time } : {}),
+                amount: typeof data.amount === 'number' ? data.amount : 0,
+                note: data.note || '',
+              });
+            });
+          } catch (err) {
+            // Month may not exist yet; only report unexpected errors
+            const msg = err instanceof Error ? err.message : String(err);
+            if (!msg.includes('not-found') && !msg.includes('missing')) {
+              handleFirestoreError(
+                err,
+                OperationType.LIST,
+                `users/${user.uid}/months/${monthKey}/transactions`
+              );
+            }
+          }
+        })
+      );
+
+      return results;
+    },
+    [user]
+  );
+
+  const bulkImportTransactions = useCallback(
+    async (monthKey: string, payloads: TransactionPayloadInput[]): Promise<number> => {
+      if (!user || payloads.length === 0) return 0;
+
+      return enqueueMonthMutation(async () => {
+        const monthRef = doc(db, 'users', user.uid, 'months', monthKey);
+        const monthPath = `users/${user.uid}/months/${monthKey}`;
+
+        let target = monthsMapRef.current[monthKey];
+        if (!target) {
+          try {
+            const snap = await getDoc(monthRef);
+            if (snap.exists()) {
+              target = {
+                ...(snap.data() as MonthlyBudget),
+                monthKey,
+              };
+            }
+          } catch (err) {
+            handleFirestoreError(err, OperationType.GET, monthPath);
+          }
+        }
+
+        if (!target) {
+          const [yStr, mStr] = monthKey.split('-');
+          const year = Number(yStr);
+          const month = Number(mStr);
+          const blankMonth: MonthlyBudget = {
+            ownerId: user.uid,
+            monthKey,
+            year,
+            month,
+            items: [],
+          };
+          try {
+            await setDoc(monthRef, {
+              ownerId: user.uid,
+              monthKey,
+              year,
+              month,
+              items: [],
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            target = blankMonth;
+            monthsMapRef.current = {
+              ...monthsMapRef.current,
+              [monthKey]: target,
+            };
+            setMonthsMap(monthsMapRef.current);
+          } catch (err) {
+            handleFirestoreError(err, OperationType.CREATE, monthPath);
+          }
+        }
+
+        // Load existing transactions for monthKey to skip duplicates by ID or signature
+        const existingDocIds = new Set<string>();
+        const existingSignatures = new Set<string>();
+        const existingFallbackSignatures = new Set<string>();
+        try {
+          const txCol = collection(db, 'users', user.uid, 'months', monthKey, 'transactions');
+          const existingSnap = await getDocs(
+            query(txCol, where('ownerId', '==', user.uid), limit(500))
+          );
+          existingSnap.forEach((d) => {
+            existingDocIds.add(d.id);
+            const data = d.data() as Partial<TransactionEntry>;
+            const amt = typeof data.amount === 'number' ? round2(Math.abs(data.amount)).toFixed(2) : '0.00';
+            const noteKey = (data.note || '').trim().toLowerCase().replace(/\s+/g, ' ');
+            const timeKey = (data.time || '').trim();
+            if (timeKey) {
+              existingSignatures.add(`${data.date || ''}|${timeKey}|${amt}|${noteKey}`);
+            } else {
+              existingFallbackSignatures.add(`${data.date || ''}|${amt}|${noteKey}`);
+            }
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.LIST, `${monthPath}/transactions`);
+        }
+
+        const safeId = (val?: string) =>
+          val && /^[a-zA-Z0-9_-]{1,64}$/.test(val) ? val : undefined;
+
+        const safeTime = (val?: string) =>
+          val && /^[0-9]{2}:[0-9]{2}$/.test(val.trim()) ? val.trim() : undefined;
+
+        let workingItems = [...target.items];
+        const docsToWrite: Array<{
+          id: string;
+          data: Record<string, unknown>;
+        }> = [];
+        let itemsChanged = false;
+
+        payloads.forEach((payload, idx) => {
+          const safeAmount = round2(Math.max(0, Math.min(Math.abs(payload.amount), 10_000_000)));
+          if (safeAmount <= 0) return;
+
+          const cleanNote = payload.note.trim().slice(0, 200);
+          const cleanNoteKey = cleanNote.toLowerCase().replace(/\s+/g, ' ');
+          const resolvedTime = safeTime(payload.time);
+          const explicitId = safeId(payload.id);
+
+          const timedSignature = resolvedTime
+            ? `${payload.date}|${resolvedTime}|${safeAmount.toFixed(2)}|${cleanNoteKey}`
+            : undefined;
+          const fallbackSignature = `${payload.date}|${safeAmount.toFixed(2)}|${cleanNoteKey}`;
+
+          if (explicitId && existingDocIds.has(explicitId)) return;
+          if (timedSignature && existingSignatures.has(timedSignature)) return;
+          if (!resolvedTime && existingFallbackSignatures.has(fallbackSignature)) return;
+
+          if (explicitId) existingDocIds.add(explicitId);
+          if (timedSignature) {
+            existingSignatures.add(timedSignature);
+          } else {
+            existingFallbackSignatures.add(fallbackSignature);
+          }
+
+          const resolvedAccountId = safeId(payload.accountId) || ACCOUNT_ID_DEBIT;
+          const resolvedIsTransfer = Boolean(payload.isTransfer);
+          const resolvedToAccountId = resolvedIsTransfer
+            ? safeId(payload.toAccountId) || ACCOUNT_ID_CASH
+            : undefined;
+
+          if (resolvedIsTransfer && resolvedAccountId === resolvedToAccountId) return;
+
+          const txId =
+            explicitId ||
+            `imp_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+
+          if (resolvedIsTransfer) {
+            docsToWrite.push({
+              id: txId,
+              data: {
+                ownerId: user.uid,
+                monthKey,
+                lineItemId: 'internal_transfer',
+                group: 'variable',
+                bucket: 'living',
+                status: payload.status ?? 'cleared',
+                accountId: resolvedAccountId,
+                isTransfer: true,
+                toAccountId: resolvedToAccountId,
+                amount: safeAmount,
+                note: cleanNote,
+                date: payload.date,
+                ...(resolvedTime ? { time: resolvedTime } : {}),
+                subcategoryNameEn: (payload.subcategoryNameEn || 'Internal Transfer')
+                  .trim()
+                  .slice(0, 100),
+                subcategoryNameBg: (payload.subcategoryNameBg || 'Вътрешен трансфер')
+                  .trim()
+                  .slice(0, 100),
+                createdAt: serverTimestamp(),
+              },
+            });
+            return;
+          }
+
+          const selectedCategoryId = safeId(payload.categoryId || payload.newItem?.categoryId);
+          const selectedSubcategoryId = safeId(
+            payload.subcategoryId || payload.newItem?.subcategoryId
+          );
+          let resolvedSubNameEn = (payload.subcategoryNameEn || payload.newItem?.labelEn || '')
+            .trim()
+            .slice(0, 100);
+          let resolvedSubNameBg = (payload.subcategoryNameBg || payload.newItem?.labelBg || '')
+            .trim()
+            .slice(0, 100);
+
+          const matchedItem =
+            (payload.lineItemId
+              ? workingItems.find((i) => i.id === payload.lineItemId)
+              : undefined) ||
+            (selectedSubcategoryId
+              ? workingItems.find(
+                  (i) => i.subcategoryId === selectedSubcategoryId && i.group === payload.group
+                )
+              : undefined);
+
+          let resolvedLineItemId = matchedItem?.id || '';
+
+          if (matchedItem) {
+            if (!resolvedSubNameEn) resolvedSubNameEn = matchedItem.labelEn.slice(0, 100);
+            if (!resolvedSubNameBg) resolvedSubNameBg = matchedItem.labelBg.slice(0, 100);
+            workingItems = workingItems.map((item) =>
+              item.id === matchedItem.id
+                ? {
+                    ...item,
+                    actualAmount: round2(item.actualAmount + safeAmount),
+                  }
+                : item
+            );
+            itemsChanged = true;
+          } else if (workingItems.length < 100) {
+            resolvedLineItemId = `custom_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 5)}`;
+            const labelEn = (resolvedSubNameEn || cleanNote || 'Expense').slice(0, 80);
+            const labelBg = (resolvedSubNameBg || labelEn).slice(0, 80);
+            const createdItem: BudgetLineItem = {
+              id: resolvedLineItemId,
+              group: payload.group,
+              key: resolvedLineItemId,
+              labelEn,
+              labelBg,
+              dueDate: '',
+              budgetAmount: 0,
+              actualAmount: safeAmount,
+              isRecurring: false,
+              highlightType: payload.group === 'savings' ? 'vault' : 'none',
+              ...(selectedCategoryId ? { categoryId: selectedCategoryId } : {}),
+              ...(selectedSubcategoryId ? { subcategoryId: selectedSubcategoryId } : {}),
+            };
+            workingItems = [...workingItems, createdItem];
+            itemsChanged = true;
+          } else {
+            return;
+          }
+
+          const resolvedBucket: MoneyBucket = payload.bucket ?? deriveMoneyBucket(payload.group);
+          const resolvedStatus: TransactionStatus = payload.status ?? 'cleared';
+
+          docsToWrite.push({
+            id: txId,
+            data: {
+              ownerId: user.uid,
+              monthKey,
+              lineItemId: resolvedLineItemId,
+              group: payload.group,
+              bucket: resolvedBucket,
+              status: resolvedStatus,
+              accountId: resolvedAccountId,
+              amount: safeAmount,
+              note: cleanNote,
+              date: payload.date,
+              ...(resolvedTime ? { time: resolvedTime } : {}),
+              ...(selectedCategoryId ? { categoryId: selectedCategoryId } : {}),
+              ...(selectedSubcategoryId ? { subcategoryId: selectedSubcategoryId } : {}),
+              ...(resolvedSubNameEn ? { subcategoryNameEn: resolvedSubNameEn } : {}),
+              ...(resolvedSubNameBg ? { subcategoryNameBg: resolvedSubNameBg } : {}),
+              createdAt: serverTimestamp(),
+            },
+          });
+        });
+
+        if (docsToWrite.length === 0) return 0;
+
+        // Commit in chunks of 400 to stay safely within Firestore's 500-op batch limit
+        const CHUNK_SIZE = 400;
+        for (let start = 0; start < docsToWrite.length; start += CHUNK_SIZE) {
+          const chunk = docsToWrite.slice(start, start + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          chunk.forEach(({ id, data }) => {
+            const txRef = doc(db, 'users', user.uid, 'months', monthKey, 'transactions', id);
+            batch.set(txRef, data);
+          });
+          if (itemsChanged && start + CHUNK_SIZE >= docsToWrite.length) {
+            batch.update(monthRef, {
+              items: workingItems.slice(0, 100),
+              updatedAt: serverTimestamp(),
+            });
+          }
+
+          try {
+            await batch.commit();
+          } catch (err) {
+            handleFirestoreError(err, OperationType.WRITE, `${monthPath}/transactions`);
+          }
+        }
+
+        if (itemsChanged) {
+          monthsMapRef.current = {
+            ...monthsMapRef.current,
+            [monthKey]: { ...target, items: workingItems.slice(0, 100) },
+          };
+          setMonthsMap(monthsMapRef.current);
+        }
+        return docsToWrite.length;
+      });
+    },
+    [enqueueMonthMutation, user]
+  );
+
   return {
     user,
     authReady,
@@ -1117,6 +1455,8 @@ export function useBudgetData() {
     addLineItem,
     deleteLineItem,
     logTransaction,
+    bulkImportTransactions,
+    fetchExistingTransactionsForMonths,
     updateTransaction,
     toggleTransactionStatus,
     deleteTransaction,
