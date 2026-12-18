@@ -21,7 +21,7 @@ import {
   WALLET_BATCH_2026_12_18,
   WALLET_BATCH_2026_12_STORAGE_KEY,
 } from './data/walletBatch202612';
-import { round2 } from './lib/calculations';
+import { findDuplicateMatch } from './lib/jsonTransactionImport';
 
 export default function App() {
   const {
@@ -85,13 +85,20 @@ export default function App() {
 
   const allWalletBatchAlreadySaved = useMemo(() => {
     if (selectedMonthKey !== '2026-12' || transactions.length === 0) return false;
-    const sigs = new Set(
-      transactions.map(
-        (tx) => `${tx.date}|${round2(tx.amount).toFixed(2)}|${(tx.note || '').trim().toLowerCase()}`
-      )
-    );
+    const existingCandidates = transactions.map((tx) => ({
+      id: tx.id,
+      date: tx.date,
+      ...(tx.time ? { time: tx.time } : {}),
+      amount: tx.amount,
+      note: tx.note || '',
+    }));
     return WALLET_BATCH_2026_12_18.every((item) =>
-      sigs.has(`${item.date}|${round2(item.amount).toFixed(2)}|${item.merchant.trim().toLowerCase()}`)
+      Boolean(
+        findDuplicateMatch(
+          { date: item.date, amount: item.amount, note: item.merchant },
+          existingCandidates
+        )
+      )
     );
   }, [selectedMonthKey, transactions]);
 
@@ -358,17 +365,17 @@ export default function App() {
       <StatementImportModal
         isOpen={statementImportOpen}
         lang={activeLanguage}
-        existingTransactions={selectedMonthKey === '2026-12' ? transactions : []}
+        fetchExistingForMonths={fetchExistingTransactionsForMonths}
         onImport={bulkImportTransactions}
         onClose={() => setStatementImportOpen(false)}
-        onSuccess={(count) => {
+        onSuccess={({ importedCount, skippedDuplicates }) => {
           dismissWalletBanner();
           setSelectedMonthKey('2026-12');
           setActiveTab('transactions');
           notify(
             activeLanguage === 'bg'
-              ? `Записани ${count} транзакции в Декември 2026`
-              : `Saved ${count} transactions to December 2026`
+              ? `Записани ${importedCount} транзакции в Декември 2026${skippedDuplicates > 0 ? ` · пропуснати ${skippedDuplicates} дубликата` : ''}`
+              : `Saved ${importedCount} transactions to December 2026${skippedDuplicates > 0 ? ` · skipped ${skippedDuplicates} duplicate(s)` : ''}`
           );
         }}
       />

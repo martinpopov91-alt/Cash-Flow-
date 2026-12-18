@@ -289,19 +289,23 @@ export function LedgerView({
         aria-pressed={isPaid}
         aria-label={title}
         title={title}
-        className={`w-6 h-6 rounded-md border flex items-center justify-center transition-all shrink-0 cursor-pointer disabled:opacity-50 ${
-          isPaid
-            ? 'bg-[#0E8420] dark:bg-[#26A269] border-[#0E8420] dark:border-[#26A269] text-white shadow-xs hover:bg-[#0B6B19] dark:hover:bg-[#1E8755]'
-            : isPartial
-            ? 'bg-[#E99002]/15 border-[#E99002] text-[#B86E00] dark:text-[#F5A623] hover:bg-[#0E8420]/15 hover:border-[#0E8420] hover:text-[#0E8420]'
-            : 'bg-white dark:bg-[#1B1B1B] border-[#C5C0BA] dark:border-[#555555] text-transparent hover:border-[#0E8420] dark:hover:border-[#26A269] hover:text-[#0E8420]/50 dark:hover:text-[#26A269]/60'
-        }`}
+        className="min-w-[44px] min-h-[44px] -m-2.5 sm:min-w-0 sm:min-h-0 sm:m-0 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
       >
-        {isBusy ? (
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-current" />
-        ) : (
-          <Check className="w-3.5 h-3.5 stroke-[2.75]" />
-        )}
+        <span
+          className={`w-6 h-6 rounded-md border flex items-center justify-center transition-all ${
+            isPaid
+              ? 'bg-[#0E8420] dark:bg-[#26A269] border-[#0E8420] dark:border-[#26A269] text-white shadow-xs hover:bg-[#0B6B19] dark:hover:bg-[#1E8755]'
+              : isPartial
+              ? 'bg-[#E99002]/15 border-[#E99002] text-[#B86E00] dark:text-[#F5A623] hover:bg-[#0E8420]/15 hover:border-[#0E8420] hover:text-[#0E8420]'
+              : 'bg-white dark:bg-[#1B1B1B] border-[#C5C0BA] dark:border-[#555555] text-transparent hover:border-[#0E8420] dark:hover:border-[#26A269] hover:text-[#0E8420]/50 dark:hover:text-[#26A269]/60'
+          }`}
+        >
+          {isBusy ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-current" />
+          ) : (
+            <Check className="w-3.5 h-3.5 stroke-[2.75]" />
+          )}
+        </span>
       </button>
     );
   }
@@ -568,10 +572,17 @@ export function LedgerView({
                 const isPartial = paymentState === 'partial';
                 const isAttention = item.highlightType === 'attention';
 
+                const progressPct =
+                  item.budgetAmount > 0
+                    ? Math.min(100, Math.round((item.actualAmount / item.budgetAmount) * 100))
+                    : item.actualAmount > 0
+                    ? 100
+                    : 0;
+
                 return (
                   <div
                     key={item.id}
-                    className={`p-4 space-y-2.5 transition-colors ${
+                    className={`p-3.5 space-y-2.5 transition-colors ${
                       isPaid
                         ? 'bg-[#0E8420]/[0.05] dark:bg-[#26A269]/[0.08]'
                         : isAttention
@@ -610,9 +621,8 @@ export function LedgerView({
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-[#5E5C64] dark:text-[#9A9996] mt-0.5">
-                            {getMainCategoryName(resolveItemMainCategory(item), lang)} ·{' '}
-                            {item.isRecurring ? t.recurring : t.oneTime}
+                          <p className="text-[11px] text-[#5E5C64] dark:text-[#9A9996] mt-0.5 truncate">
+                            {getMainCategoryName(resolveItemMainCategory(item), lang)}
                             {showDueDate && item.dueDate ? ` · ${t.colDueDate}: ${item.dueDate}` : ''}
                           </p>
                         </div>
@@ -620,32 +630,74 @@ export function LedgerView({
                       <button
                         type="button"
                         onClick={() => onQuickEntry(group, item.id)}
-                        className="min-h-[38px] px-3 rounded-lg bg-[#E95420]/12 text-[#E95420] text-xs font-medium shrink-0 cursor-pointer"
+                        className="min-h-[40px] px-3 rounded-xl bg-[#E95420]/12 text-[#E95420] text-xs font-semibold shrink-0 cursor-pointer"
                       >
                         + {t.logEntry}
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      <div className="rounded-lg bg-[#F5F3F1] dark:bg-[#1B1B1B] px-3 py-1.5 flex items-center justify-between">
-                        <span className="text-[11px] text-[#5E5C64] dark:text-[#9A9996]">
-                          {t.budgetLabel}
-                        </span>
-                        <EditableCurrencyCell
-                          value={item.budgetAmount}
-                          lang={lang}
-                          onCommit={(val) => onUpdateItem(item.id, { budgetAmount: val })}
+                    {item.budgetAmount > 0 && (
+                      <div className="h-1.5 w-full rounded-full bg-[#ECE9E6] dark:bg-[#1B1B1B] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            isPaid
+                              ? 'bg-[#0E8420] dark:bg-[#26A269]'
+                              : item.actualAmount > item.budgetAmount
+                              ? 'bg-[#C7162B]'
+                              : 'bg-[#E95420]'
+                          }`}
+                          style={{ width: `${progressPct}%` }}
                         />
                       </div>
-                      <div className="rounded-lg bg-[#F5F3F1] dark:bg-[#1B1B1B] px-3 py-1.5 flex items-center justify-between">
-                        <span className="text-[11px] text-[#5E5C64] dark:text-[#9A9996]">
-                          {t.actualLabel}
-                        </span>
-                        <EditableCurrencyCell
-                          value={item.actualAmount}
-                          lang={lang}
-                          onCommit={(val) => handleActualInlineCommit(item, val)}
-                        />
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 grid grid-cols-2 gap-1.5 min-w-0">
+                        <div className="rounded-lg bg-[#F5F3F1] dark:bg-[#1B1B1B] px-2.5 py-1 flex items-center justify-between min-w-0">
+                          <span className="text-[10px] text-[#5E5C64] dark:text-[#9A9996] shrink-0">
+                            {t.budgetLabel}
+                          </span>
+                          <EditableCurrencyCell
+                            value={item.budgetAmount}
+                            lang={lang}
+                            onCommit={(val) => onUpdateItem(item.id, { budgetAmount: val })}
+                          />
+                        </div>
+                        <div className="rounded-lg bg-[#F5F3F1] dark:bg-[#1B1B1B] px-2.5 py-1 flex items-center justify-between min-w-0">
+                          <span className="text-[10px] text-[#5E5C64] dark:text-[#9A9996] shrink-0">
+                            {t.actualLabel}
+                          </span>
+                          <EditableCurrencyCell
+                            value={item.actualAmount}
+                            lang={lang}
+                            onCommit={(val) => handleActualInlineCommit(item, val)}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateItem(item.id, { isRecurring: !item.isRecurring })
+                          }
+                          className={`min-h-[38px] min-w-[38px] rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                            item.isRecurring
+                              ? 'text-[#E95420] bg-[#E95420]/12'
+                              : 'text-[#77767B] hover:bg-[#EFECE8] dark:hover:bg-[#383838]'
+                          }`}
+                          aria-label={item.isRecurring ? t.recurring : t.oneTime}
+                        >
+                          <Repeat className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteItem(item.id)}
+                          className="min-h-[38px] min-w-[38px] rounded-lg flex items-center justify-center text-[#77767B] hover:text-[#C7162B] hover:bg-[#EFECE8] dark:hover:bg-[#383838] transition-colors cursor-pointer"
+                          aria-label={t.deleteConfirm}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -675,13 +727,13 @@ export function LedgerView({
     <div className="space-y-5">
       {/* Filter & Search Toolbar */}
       <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl overflow-x-auto scrollbar-none">
           {(['all', ...GROUP_ORDER] as const).map((key) => (
             <button
               key={key}
               type="button"
               onClick={() => setGroupFilter(key)}
-              className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 groupFilter === key
                   ? 'bg-[#E95420] text-white'
                   : 'text-[#5E5C64] dark:text-[#C0BFBC] hover:text-[#2B2929] dark:hover:text-white'

@@ -42,6 +42,12 @@ export function formatMonthTitle(monthKey: string, lang: Language): string {
   return `${MONTH_NAMES[lang][monthIdx]} ${yStr}`;
 }
 
+export function formatMonthShortTitle(monthKey: string, lang: Language): string {
+  const [yStr, mStr] = monthKey.split('-');
+  const monthIdx = Math.max(0, Math.min(11, Number(mStr) - 1));
+  return `${MONTH_SHORT[lang][monthIdx]} ${yStr}`;
+}
+
 export function getItemLabel(item: BudgetLineItem, lang: Language): string {
   return lang === 'bg' ? item.labelBg || item.labelEn : item.labelEn || item.labelBg;
 }
@@ -355,6 +361,22 @@ export const TRANSLATIONS = {
     jsonImportPreviewBtn: 'Validate & Preview',
     jsonImportChecking: 'Checking existing...',
     jsonImportBackBtn: 'Edit JSON',
+    quickEntryMoreOptions: 'More options (note, status, all categories)',
+    quickEntryHideOptions: 'Hide extra options',
+    quickEntryFrequentCategories: 'Quick category',
+    quickEntrySelectedCategory: 'Selected',
+    quickChipGroceries: 'Groceries',
+    quickChipDining: 'Restaurant',
+    quickChipCafe: 'Cafe',
+    quickChipFuel: 'Fuel',
+    quickChipPharmacy: 'Pharmacy',
+    quickChipShopping: 'Clothes',
+    quickChipUtilities: 'Utilities',
+    quickChipTransport: 'Transport',
+    txShowComposer: 'Add Transaction',
+    txHideComposer: 'Hide form',
+    txShowFilters: 'Filters',
+    txHideFilters: 'Hide filters',
   },
   bg: {
     brand: 'CashFlow',
@@ -664,6 +686,22 @@ export const TRANSLATIONS = {
     jsonImportPreviewBtn: 'Провери и прегледай',
     jsonImportChecking: 'Проверка на записите...',
     jsonImportBackBtn: 'Редакция на JSON',
+    quickEntryMoreOptions: 'Още опции (бележка, статус, всички категории)',
+    quickEntryHideOptions: 'Скрий допълнителните опции',
+    quickEntryFrequentCategories: 'Бърза категория',
+    quickEntrySelectedCategory: 'Избрано',
+    quickChipGroceries: 'Храна',
+    quickChipDining: 'Ресторант',
+    quickChipCafe: 'Кафе',
+    quickChipFuel: 'Гориво',
+    quickChipPharmacy: 'Аптека',
+    quickChipShopping: 'Дрехи',
+    quickChipUtilities: 'Сметки',
+    quickChipTransport: 'Транспорт',
+    txShowComposer: 'Нов запис',
+    txHideComposer: 'Скрий формата',
+    txShowFilters: 'Филтри',
+    txHideFilters: 'Скрий филтрите',
   },
 } as const;
 

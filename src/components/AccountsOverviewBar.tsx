@@ -96,22 +96,36 @@ export function AccountsOverviewBar({
     <section className="space-y-3">
       {/* Header Strip */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div>
-          <h2 className="font-display text-base sm:text-lg font-bold">{t.accountsTitle}</h2>
-          <p className="text-xs text-[#5E5C64] dark:text-[#9A9996]">{t.accountsSubtitle}</p>
+        <div className="flex items-start justify-between gap-2 sm:block">
+          <div>
+            <h2 className="font-display text-base sm:text-lg font-bold">{t.accountsTitle}</h2>
+            <p className="text-xs text-[#5E5C64] dark:text-[#9A9996] hidden sm:block">
+              {t.accountsSubtitle}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openEditModal}
+            className="sm:hidden min-h-[40px] px-3 py-1.5 rounded-xl border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#2C2C2C] text-xs font-medium flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <Pencil className="w-3.5 h-3.5 text-[#E95420]" />
+            <span>{lang === 'bg' ? 'Баланси' : 'Balances'}</span>
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="text-xs font-mono tabular-nums text-[#5E5C64] dark:text-[#C0BFBC] flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3">
+          <div className="text-[11px] sm:text-xs font-mono tabular-nums text-[#5E5C64] dark:text-[#C0BFBC] flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <span>
-              {t.accountsLiquidCashLabel}:{' '}
+              <span className="hidden sm:inline">{t.accountsLiquidCashLabel}: </span>
+              <span className="sm:hidden">{lang === 'bg' ? 'Ликвидни: ' : 'Liquid: '}</span>
               <strong className="text-[#2B2929] dark:text-white">
                 {formatEUR(summary.liquidCash, lang)}
               </strong>
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              {t.accountsNetWorthLabel}:{' '}
+              <span className="hidden sm:inline">{t.accountsNetWorthLabel}: </span>
+              <span className="sm:hidden">{lang === 'bg' ? 'Нетно: ' : 'Net: '}</span>
               <strong
                 className={
                   summary.netWorth < 0
@@ -127,7 +141,7 @@ export function AccountsOverviewBar({
           <button
             type="button"
             onClick={openEditModal}
-            className="min-h-[34px] px-3 py-1.5 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#2C2C2C] text-xs font-medium flex items-center gap-1.5 hover:bg-[#F5F3F1] dark:hover:bg-[#383838] transition-colors cursor-pointer"
+            className="hidden sm:flex min-h-[34px] px-3 py-1.5 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-white dark:bg-[#2C2C2C] text-xs font-medium items-center gap-1.5 hover:bg-[#F5F3F1] dark:hover:bg-[#383838] transition-colors cursor-pointer"
           >
             <Pencil className="w-3.5 h-3.5 text-[#E95420]" />
             <span>{t.accountsEditBtn}</span>
@@ -135,23 +149,23 @@ export function AccountsOverviewBar({
         </div>
       </div>
 
-      {/* 3 Account Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {/* 3 Account Cards: 2-up Debit+Cash on mobile, Credit full-width below; 3-up on md+ */}
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
         {/* Debit Card */}
-        <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-xs font-semibold text-[#2B2929] dark:text-white flex items-center gap-2">
-              <span className="w-7 h-7 rounded-lg bg-[#E95420]/12 text-[#E95420] flex items-center justify-center shrink-0">
-                <Landmark className="w-4 h-4" />
+        <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-3.5 sm:p-5 flex flex-col justify-between min-w-0">
+          <div className="flex items-center justify-between gap-1.5 mb-1.5 sm:mb-2">
+            <span className="text-xs font-semibold text-[#2B2929] dark:text-white flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-[#E95420]/12 text-[#E95420] flex items-center justify-center shrink-0">
+                <Landmark className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </span>
-              {t.accountDebit}
+              <span className="truncate">{t.accountDebit}</span>
             </span>
-            <span className="text-[11px] text-[#5E5C64] dark:text-[#9A9996]">
+            <span className="hidden sm:inline text-[11px] text-[#5E5C64] dark:text-[#9A9996] shrink-0">
               {t.accountRealBalance}
             </span>
           </div>
           <p
-            className={`font-mono tabular-nums text-2xl font-bold tracking-tight mt-1 ${
+            className={`font-mono tabular-nums text-lg sm:text-2xl font-bold tracking-tight mt-0.5 sm:mt-1 truncate ${
               (debitAcc?.balance ?? 0) < 0 ? 'text-[#C7162B] dark:text-[#FF7B89]' : ''
             }`}
           >
@@ -160,20 +174,20 @@ export function AccountsOverviewBar({
         </div>
 
         {/* Cash */}
-        <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-xs font-semibold text-[#2B2929] dark:text-white flex items-center gap-2">
-              <span className="w-7 h-7 rounded-lg bg-[#0E8420]/12 dark:bg-[#26A269]/15 text-[#0E8420] dark:text-[#26A269] flex items-center justify-center shrink-0">
-                <Banknote className="w-4 h-4" />
+        <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-3.5 sm:p-5 flex flex-col justify-between min-w-0">
+          <div className="flex items-center justify-between gap-1.5 mb-1.5 sm:mb-2">
+            <span className="text-xs font-semibold text-[#2B2929] dark:text-white flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-[#0E8420]/12 dark:bg-[#26A269]/15 text-[#0E8420] dark:text-[#26A269] flex items-center justify-center shrink-0">
+                <Banknote className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </span>
-              {t.accountCash}
+              <span className="truncate">{t.accountCash}</span>
             </span>
-            <span className="text-[11px] text-[#5E5C64] dark:text-[#9A9996]">
+            <span className="hidden sm:inline text-[11px] text-[#5E5C64] dark:text-[#9A9996] shrink-0">
               {t.accountRealBalance}
             </span>
           </div>
           <p
-            className={`font-mono tabular-nums text-2xl font-bold tracking-tight mt-1 ${
+            className={`font-mono tabular-nums text-lg sm:text-2xl font-bold tracking-tight mt-0.5 sm:mt-1 truncate ${
               (cashAcc?.balance ?? 0) < 0 ? 'text-[#C7162B] dark:text-[#FF7B89]' : ''
             }`}
           >
@@ -182,21 +196,21 @@ export function AccountsOverviewBar({
         </div>
 
         {/* Credit Card */}
-        <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-xs font-semibold text-[#2B2929] dark:text-white flex items-center gap-2">
-              <span className="w-7 h-7 rounded-lg bg-[#77216F]/12 dark:bg-[#D47CD0]/15 text-[#77216F] dark:text-[#D47CD0] flex items-center justify-center shrink-0">
-                <CreditCard className="w-4 h-4" />
+        <div className="col-span-2 md:col-span-1 bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-3.5 sm:p-5 flex flex-col justify-between min-w-0">
+          <div className="flex items-center justify-between gap-2 mb-1.5 sm:mb-2">
+            <span className="text-xs font-semibold text-[#2B2929] dark:text-white flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-[#77216F]/12 dark:bg-[#D47CD0]/15 text-[#77216F] dark:text-[#D47CD0] flex items-center justify-center shrink-0">
+                <CreditCard className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </span>
-              {t.accountCredit}
+              <span className="truncate">{t.accountCredit}</span>
             </span>
-            <span className="text-[11px] text-[#5E5C64] dark:text-[#9A9996]">
+            <span className="text-[11px] text-[#5E5C64] dark:text-[#9A9996] shrink-0">
               {t.accountAvailableLimit}
             </span>
           </div>
 
-          <div className="flex items-baseline gap-1.5 mt-1">
-            <span className="font-mono tabular-nums text-2xl font-bold tracking-tight">
+          <div className="flex items-baseline gap-1.5 mt-0.5 sm:mt-1">
+            <span className="font-mono tabular-nums text-lg sm:text-2xl font-bold tracking-tight">
               {formatEUR(creditAvail, lang)}
             </span>
             <span className="font-mono tabular-nums text-xs text-[#5E5C64] dark:text-[#9A9996]">
@@ -204,7 +218,7 @@ export function AccountsOverviewBar({
             </span>
           </div>
 
-          <div className="mt-2.5 space-y-1.5">
+          <div className="mt-2 sm:mt-2.5 space-y-1.5">
             <div className="h-1.5 w-full rounded-full bg-[#ECE9E6] dark:bg-[#1B1B1B] overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${

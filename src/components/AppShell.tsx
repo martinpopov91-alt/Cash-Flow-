@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { ActiveTab, Language, ThemeMode } from '../types/budget';
-import { TRANSLATIONS, formatMonthTitle } from '../i18n/translations';
+import { TRANSLATIONS, formatMonthShortTitle, formatMonthTitle } from '../i18n/translations';
 import { shiftMonthKey } from '../lib/calculations';
 
 interface AppShellProps {
@@ -77,9 +77,9 @@ export function AppShell({
   return (
     <div className="min-h-screen bg-[#F5F3F1] text-[#2B2929] dark:bg-[#1B1B1B] dark:text-[#EEEEEC] flex flex-col">
       {/* Top System Panel (pinned across top on Desktop & Mobile) */}
-      <header className="sticky top-0 z-30 bg-[#1D1D1D] text-[#EEEEEC] border-b border-black/40 h-12 px-3 sm:px-5 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-30 bg-[#1D1D1D] text-[#EEEEEC] border-b border-black/40 h-12 px-2.5 sm:px-5 flex items-center justify-between gap-2 sm:gap-4">
         {/* Zone 1: Brand & Active Activity */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
             <Terminal className="w-4 h-4 text-[#E95420]" />
             <span className="font-display text-sm font-bold tracking-tight whitespace-nowrap">
@@ -99,7 +99,7 @@ export function AppShell({
           <button
             type="button"
             onClick={() => onSelectMonth(shiftMonthKey(selectedMonthKey, -1))}
-            className="min-h-[34px] min-w-[34px] rounded-md flex items-center justify-center hover:bg-[#2F2F2F] text-[#C0BFBC] hover:text-white transition-colors cursor-pointer"
+            className="min-h-[40px] min-w-[40px] sm:min-h-[34px] sm:min-w-[34px] rounded-md flex items-center justify-center hover:bg-[#2F2F2F] text-[#C0BFBC] hover:text-white transition-colors cursor-pointer"
             aria-label={t.previousMonth}
           >
             <ChevronLeft className="w-4 h-4" />
@@ -108,16 +108,17 @@ export function AppShell({
           <button
             type="button"
             onClick={onOpenMonthPicker}
-            className="min-h-[34px] px-3 py-1 rounded-md bg-[#2A2A2A] hover:bg-[#353535] border border-[#3E3E3E] text-xs font-medium flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[36px] sm:min-h-[34px] px-2.5 sm:px-3 py-1 rounded-md bg-[#2A2A2A] hover:bg-[#353535] border border-[#3E3E3E] text-xs font-medium flex items-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Calendar className="w-3.5 h-3.5 text-[#E95420]" />
-            <span>{formatMonthTitle(selectedMonthKey, lang)}</span>
+            <Calendar className="w-3.5 h-3.5 text-[#E95420] shrink-0" />
+            <span className="sm:hidden">{formatMonthShortTitle(selectedMonthKey, lang)}</span>
+            <span className="hidden sm:inline">{formatMonthTitle(selectedMonthKey, lang)}</span>
           </button>
 
           <button
             type="button"
             onClick={() => onSelectMonth(shiftMonthKey(selectedMonthKey, 1))}
-            className="min-h-[34px] min-w-[34px] rounded-md flex items-center justify-center hover:bg-[#2F2F2F] text-[#C0BFBC] hover:text-white transition-colors cursor-pointer"
+            className="min-h-[40px] min-w-[40px] sm:min-h-[34px] sm:min-w-[34px] rounded-md flex items-center justify-center hover:bg-[#2F2F2F] text-[#C0BFBC] hover:text-white transition-colors cursor-pointer"
             aria-label={t.nextMonth}
           >
             <ChevronRight className="w-4 h-4" />
@@ -125,21 +126,21 @@ export function AppShell({
         </div>
 
         {/* Zone 3: System Tray Controls + Primary Action */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => onToggleLanguage(lang === 'en' ? 'bg' : 'en')}
-            className="min-h-[32px] px-2.5 rounded-md bg-[#2A2A2A] hover:bg-[#353535] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="hidden sm:flex min-h-[32px] px-2.5 rounded-md bg-[#2A2A2A] hover:bg-[#353535] text-xs font-medium items-center gap-1.5 transition-colors cursor-pointer"
             aria-label={t.languageLabel}
           >
-            <Globe className="w-3.5 h-3.5 text-[#E95420] hidden sm:inline" />
+            <Globe className="w-3.5 h-3.5 text-[#E95420]" />
             <span>{lang.toUpperCase()}</span>
           </button>
 
           <button
             type="button"
             onClick={onToggleTheme}
-            className="min-h-[32px] min-w-[32px] rounded-md bg-[#2A2A2A] hover:bg-[#353535] flex items-center justify-center transition-colors cursor-pointer"
+            className="min-h-[36px] min-w-[36px] sm:min-h-[32px] sm:min-w-[32px] rounded-md bg-[#2A2A2A] hover:bg-[#353535] flex items-center justify-center transition-colors cursor-pointer"
             aria-label={theme === 'dark' ? t.lightMode : t.darkMode}
             title={theme === 'dark' ? t.lightMode : t.darkMode}
           >
@@ -252,31 +253,56 @@ export function AppShell({
 
         {/* Scrollable Content Viewport (full width) */}
         <main className="flex-1 lg:pl-60 w-full min-w-0">
-          <div className="w-full px-4 sm:px-6 py-5 pb-24 lg:pb-8">{children}</div>
+          <div className="w-full px-3 sm:px-6 py-4 sm:py-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] lg:pb-8">
+            {children}
+          </div>
         </main>
       </div>
 
-      {/* Mobile Overflow Menu for Vaults & Trends */}
+      {/* Mobile Overflow Menu for Vaults, Trends, Preferences & Sign Out */}
       {mobileMoreOpen && (
         <div
-          className="lg:hidden fixed inset-0 z-35"
+          className="lg:hidden fixed inset-0 z-35 bg-black/30 backdrop-blur-[1px]"
           onClick={() => setMobileMoreOpen(false)}
         >
           <div
-            className="fixed bottom-18 right-3 w-56 rounded-xl bg-[#242424] text-[#EEEEEC] border border-[#3D3D3D] shadow-2xl p-1.5 space-y-1"
+            className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] right-3 w-64 rounded-2xl bg-[#242424] text-[#EEEEEC] border border-[#3D3D3D] shadow-2xl p-2 space-y-1"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="flex items-center gap-2.5 px-2.5 py-2 mb-1 border-b border-white/10">
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName || 'User'}
+                  referrerPolicy="no-referrer"
+                  className="w-8 h-8 rounded-lg object-cover shrink-0"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-lg bg-[#E95420] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  {(user.displayName || user.email || 'U')[0].toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-white truncate">
+                  {user.displayName || user.email}
+                </p>
+                <p className="text-[10px] text-[#B8B0B6] truncate">
+                  {trackedMonthsCount} {t.monthsTracked}
+                </p>
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={() => {
                 onSelectTab('vaults');
                 setMobileMoreOpen(false);
               }}
-              className={`w-full min-h-[42px] px-3 rounded-lg text-xs font-medium flex items-center gap-2.5 ${
+              className={`w-full min-h-[44px] px-3 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer ${
                 activeTab === 'vaults' ? 'bg-[#E95420] text-white' : 'hover:bg-white/10'
               }`}
             >
-              <PiggyBank className="w-4 h-4" />
+              <PiggyBank className="w-4 h-4 shrink-0" />
               <span>{t.navVaults}</span>
             </button>
             <button
@@ -285,12 +311,58 @@ export function AppShell({
                 onSelectTab('trends');
                 setMobileMoreOpen(false);
               }}
-              className={`w-full min-h-[42px] px-3 rounded-lg text-xs font-medium flex items-center gap-2.5 ${
+              className={`w-full min-h-[44px] px-3 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer ${
                 activeTab === 'trends' ? 'bg-[#E95420] text-white' : 'hover:bg-white/10'
               }`}
             >
-              <BarChart3 className="w-4 h-4" />
+              <BarChart3 className="w-4 h-4 shrink-0" />
               <span>{t.navTrends}</span>
+            </button>
+
+            <div className="pt-1 mt-1 border-t border-white/10 grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleLanguage(lang === 'en' ? 'bg' : 'en');
+                  setMobileMoreOpen(false);
+                }}
+                className="min-h-[44px] px-2.5 rounded-xl bg-white/6 hover:bg-white/12 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Globe className="w-4 h-4 text-[#E95420]" />
+                <span>{lang === 'en' ? 'Български' : 'English'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleTheme();
+                  setMobileMoreOpen(false);
+                }}
+                className="min-h-[44px] px-2.5 rounded-xl bg-white/6 hover:bg-white/12 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {theme === 'dark' ? (
+                  <>
+                    <Sun className="w-4 h-4 text-[#F5A623]" />
+                    <span>{lang === 'bg' ? 'Светла' : 'Light'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-4 h-4" />
+                    <span>{lang === 'bg' ? 'Тъмна' : 'Dark'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                onSignOut();
+              }}
+              className="w-full min-h-[44px] px-3 rounded-xl text-xs font-medium flex items-center gap-2.5 text-[#FF8C97] hover:bg-[#C7162B]/20 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span>{t.signOut}</span>
             </button>
           </div>
         </div>
@@ -343,10 +415,10 @@ export function AppShell({
                 setMobileMoreOpen(false);
                 onOpenQuickEntry();
               }}
-              className="w-10 h-10 rounded-xl bg-[#E95420] hover:bg-[#D34615] text-white flex items-center justify-center shadow-sm active:scale-95 transition-transform disabled:opacity-40"
+              className="w-12 h-11 rounded-2xl bg-[#E95420] hover:bg-[#D34615] text-white flex items-center justify-center shadow-md shadow-[#E95420]/25 active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
               aria-label={t.quickEntry}
             >
-              <Plus className="w-5 h-5" />
+              <Plus className="w-5 h-5 stroke-[2.5]" />
             </button>
           </div>
 

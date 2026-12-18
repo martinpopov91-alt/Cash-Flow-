@@ -50,6 +50,7 @@ import {
   round2,
 } from '../lib/calculations';
 import { deriveMoneyBucket } from '../lib/cashFlowForecast';
+import { DedupeCandidate, findDuplicateMatch } from '../lib/jsonTransactionImport';
 import {
   ACCOUNT_ID_CASH,
   ACCOUNT_ID_DEBIT,
@@ -1197,26 +1198,25 @@ export function useBudgetData() {
           }
         }
 
-        // Load existing transactions for monthKey to skip duplicates by ID or signature
-        const existingDocIds = new Set<string>();
-        const existingSignatures = new Set<string>();
-        const existingFallbackSignatures = new Set<string>();
+        // Load existing transactions for monthKey to skip duplicates by ID, exact timed match,
+        // untimed cross-source match, or equivalent merchant on same day + amount
+        const existingRecords: DedupeCandidate[] = [];
         try {
           const txCol = collection(db, 'users', user.uid, 'months', monthKey, 'transactions');
           const existingSnap = await getDocs(
             query(txCol, where('ownerId', '==', user.uid), limit(500))
           );
           existingSnap.forEach((d) => {
-            existingDocIds.add(d.id);
             const data = d.data() as Partial<TransactionEntry>;
-            const amt = typeof data.amount === 'number' ? round2(Math.abs(data.amount)).toFixed(2) : '0.00';
-            const noteKey = (data.note || '').trim().toLowerCase().replace(/\s+/g, ' ');
-            const timeKey = (data.time || '').trim();
-            if (timeKey) {
-              existingSignatures.add(`${data.date || ''}|${timeKey}|${amt}|${noteKey}`);
-            } else {
-              existingFallbackSignatures.add(`${data.date || ''}|${amt}|${noteKey}`);
-            }
+            const amt = typeof data.amount === 'number' ? round2(Math.abs(data.amount)) : 0;
+            const timeVal = typeof data.time === 'string' && data.time.trim() ? data.time.trim() : undefined;
+            existingRecords.push({
+              id: d.id,
+              date: data.date || '',
+              ...(timeVal ? { time: timeVal } : {}),
+              amount: amt,
+              note: data.note || '',
+            });
           });
         } catch (err) {
           handleFirestoreError(err, OperationType.LIST, `${monthPath}/transactions`);
@@ -1240,25 +1240,21 @@ export function useBudgetData() {
           if (safeAmount <= 0) return;
 
           const cleanNote = payload.note.trim().slice(0, 200);
-          const cleanNoteKey = cleanNote.toLowerCase().replace(/\s+/g, ' ');
           const resolvedTime = safeTime(payload.time);
           const explicitId = safeId(payload.id);
 
-          const timedSignature = resolvedTime
-            ? `${payload.date}|${resolvedTime}|${safeAmount.toFixed(2)}|${cleanNoteKey}`
-            : undefined;
-          const fallbackSignature = `${payload.date}|${safeAmount.toFixed(2)}|${cleanNoteKey}`;
+          const candidate: DedupeCandidate = {
+            ...(explicitId ? { id: explicitId } : {}),
+            date: payload.date,
+            ...(resolvedTime ? { time: resolvedTime } : {}),
+            amount: safeAmount,
+            note: cleanNote,
+          };
 
-          if (explicitId && existingDocIds.has(explicitId)) return;
-          if (timedSignature && existingSignatures.has(timedSignature)) return;
-          if (!resolvedTime && existingFallbackSignatures.has(fallbackSignature)) return;
-
-          if (explicitId) existingDocIds.add(explicitId);
-          if (timedSignature) {
-            existingSignatures.add(timedSignature);
-          } else {
-            existingFallbackSignatures.add(fallbackSignature);
+          if (findDuplicateMatch(candidate, existingRecords)) {
+            return;
           }
+          existingRecords.push(candidate);
 
           const resolvedAccountId = safeId(payload.accountId) || ACCOUNT_ID_DEBIT;
           const resolvedIsTransfer = Boolean(payload.isTransfer);

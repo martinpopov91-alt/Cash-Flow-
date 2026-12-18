@@ -27,6 +27,16 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* Hide scrollbars cleanly for horizontal mobile pill strips */
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* Subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

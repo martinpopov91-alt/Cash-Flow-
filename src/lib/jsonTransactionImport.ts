@@ -23,6 +23,33 @@ export interface RawJsonTransaction {
   merchant: string;
 }
 
+export interface DedupeCandidate {
+  id?: string;
+  date: string;
+  time?: string;
+  amount: number;
+  note: string;
+}
+
+export type DuplicateMatchType =
+  | 'exact_id'
+  | 'exact_timed'
+  | 'same_day_amount_merchant'
+  | 'fuzzy_merchant';
+
+export interface DuplicateMatchInfo {
+  reason: 'already_saved' | 'within_batch';
+  matchType: DuplicateMatchType;
+  matchedLabel: string;
+}
+
+export interface ExistingTransactionLookup {
+  ids: Set<string>;
+  keys: Set<string>;
+  fallbackKeys: Set<string>;
+  records: DedupeCandidate[];
+}
+
 export interface ParsedJsonTransaction {
   deterministicId: string;
   dedupeKey: string;
@@ -47,6 +74,8 @@ export interface ParsedJsonTransaction {
   merchant: string;
   bucket: 'living' | 'bills' | 'savings';
   duplicateReason: 'none' | 'within_batch' | 'already_saved';
+  duplicateMatchType?: DuplicateMatchType;
+  duplicateOf?: string;
   currencyWarning?: string;
 }
 
@@ -203,6 +232,113 @@ export function resolveJsonCategoryMapping(
 }
 
 /**
+ * Normalizes a merchant / note string for reliable duplicate matching across sources.
+ */
+export function normalizeMerchant(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[*\-_.,'"/\\()[\]{}:;!?]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Checks if two merchant names refer to the same merchant:
+ * - 'exact' if normalized names are identical
+ * - 'fuzzy' if one contains the other (min length >= 5, or prefix word boundary >= 4)
+ * - 'none' otherwise
+ */
+export function areMerchantsEquivalent(a: string, b: string): 'exact' | 'fuzzy' | 'none' {
+  const na = normalizeMerchant(a);
+  const nb = normalizeMerchant(b);
+  if (!na || !nb) return 'none';
+  if (na === nb) return 'exact';
+  const [shorter, longer] = na.length <= nb.length ? [na, nb] : [nb, na];
+  if (shorter.length >= 5 && longer.includes(shorter)) return 'fuzzy';
+  if (shorter.length >= 4 && longer.startsWith(`${shorter} `)) return 'fuzzy';
+  return 'none';
+}
+
+export function formatDuplicateMatchLabel(record: DedupeCandidate): string {
+  const amt = round2(Math.abs(record.amount)).toFixed(2);
+  const timePart = record.time?.trim() ? ` ${record.time.trim()}` : '';
+  const notePart = (record.note || '').trim();
+  return `${record.date.trim()}${timePart} · ${notePart} · €${amt}`;
+}
+
+function matchSingleDuplicate(
+  candidate: DedupeCandidate,
+  target: DedupeCandidate
+): Omit<DuplicateMatchInfo, 'reason'> | null {
+  if (candidate.id && target.id && candidate.id === target.id) {
+    return {
+      matchType: 'exact_id',
+      matchedLabel: formatDuplicateMatchLabel(target),
+    };
+  }
+
+  const cDate = candidate.date.trim();
+  const tDate = target.date.trim();
+  if (!cDate || cDate !== tDate) return null;
+
+  const cAmt = round2(Math.abs(candidate.amount));
+  const tAmt = round2(Math.abs(target.amount));
+  if (Math.abs(cAmt - tAmt) >= 0.005) return null;
+
+  // If BOTH records have explicit times and they differ, treat as distinct transactions
+  // (e.g., two separate coffees at 09:00 and 14:00 for €0.80).
+  const cTime = (candidate.time || '').trim();
+  const tTime = (target.time || '').trim();
+  if (cTime && tTime && cTime !== tTime) return null;
+
+  const eq = areMerchantsEquivalent(candidate.note, target.note);
+  if (eq === 'none') return null;
+
+  if (eq === 'exact' && cTime && tTime && cTime === tTime) {
+    return {
+      matchType: 'exact_timed',
+      matchedLabel: formatDuplicateMatchLabel(target),
+    };
+  }
+  if (eq === 'exact') {
+    return {
+      matchType: 'same_day_amount_merchant',
+      matchedLabel: formatDuplicateMatchLabel(target),
+    };
+  }
+  return {
+    matchType: 'fuzzy_merchant',
+    matchedLabel: formatDuplicateMatchLabel(target),
+  };
+}
+
+/**
+ * Checks whether `candidate` duplicates any existing saved record or earlier batch record.
+ */
+export function findDuplicateMatch(
+  candidate: DedupeCandidate,
+  existingRecords: ReadonlyArray<DedupeCandidate>,
+  batchRecords?: ReadonlyArray<DedupeCandidate>
+): DuplicateMatchInfo | null {
+  for (const existing of existingRecords) {
+    const match = matchSingleDuplicate(candidate, existing);
+    if (match) {
+      return { reason: 'already_saved', ...match };
+    }
+  }
+  if (batchRecords) {
+    for (const prev of batchRecords) {
+      const match = matchSingleDuplicate(candidate, prev);
+      if (match) {
+        return { reason: 'within_batch', ...match };
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * Generates a canonical deduplication key based on date + time + absolute amount + merchant.
  */
 export function makeTransactionDedupeKey(
@@ -214,7 +350,7 @@ export function makeTransactionDedupeKey(
   const cleanDate = date.trim();
   const cleanTime = (time || '').trim();
   const cleanAmt = round2(Math.abs(amount)).toFixed(2);
-  const cleanMerchant = merchant.trim().toLowerCase().replace(/\s+/g, ' ');
+  const cleanMerchant = normalizeMerchant(merchant);
   return `${cleanDate}|${cleanTime}|${cleanAmt}|${cleanMerchant}`;
 }
 
@@ -246,10 +382,11 @@ export function buildExistingTransactionLookup(
   transactions: ReadonlyArray<
     Pick<TransactionEntry, 'id' | 'date' | 'time' | 'amount' | 'note'>
   >
-): { ids: Set<string>; keys: Set<string>; fallbackKeys: Set<string> } {
+): ExistingTransactionLookup {
   const ids = new Set<string>();
   const keys = new Set<string>();
   const fallbackKeys = new Set<string>();
+  const records: DedupeCandidate[] = [];
   for (const tx of transactions) {
     if (tx.id) ids.add(tx.id);
     const note = tx.note || '';
@@ -258,8 +395,15 @@ export function buildExistingTransactionLookup(
     } else {
       fallbackKeys.add(makeTransactionDedupeKey(tx.date, '', tx.amount, note));
     }
+    records.push({
+      id: tx.id,
+      date: tx.date,
+      ...(tx.time ? { time: tx.time } : {}),
+      amount: tx.amount,
+      note,
+    });
   }
-  return { ids, keys, fallbackKeys };
+  return { ids, keys, fallbackKeys, records };
 }
 
 function isValidCalendarDate(iso: string): boolean {
@@ -283,7 +427,7 @@ function isValidTime(time: string): boolean {
 export function parseAndValidateJsonTransactions(
   rawText: string,
   lang: Language,
-  existingLookup: { ids: Set<string>; keys: Set<string>; fallbackKeys: Set<string> }
+  existingLookup: ExistingTransactionLookup
 ): JsonParseResult {
   const isBg = lang === 'bg';
   const trimmed = rawText.trim();
@@ -332,7 +476,7 @@ export function parseAndValidateJsonTransactions(
 
   const items: ParsedJsonTransaction[] = [];
   const errors: JsonValidationError[] = [];
-  const seenBatchKeys = new Set<string>();
+  const seenBatchRecords: DedupeCandidate[] = [];
   const monthCounts: Record<string, number> = {};
   let withinBatchDuplicates = 0;
   let alreadySavedDuplicates = 0;
@@ -422,22 +566,36 @@ export function parseAndValidateJsonTransactions(
 
     const monthKey = date.slice(0, 7);
     const dedupeKey = makeTransactionDedupeKey(date, time, absAmount, merchant);
-    const fallbackKey = makeTransactionDedupeKey(date, '', absAmount, merchant);
     const deterministicId = generateDeterministicTxId(date, time, absAmount, merchant);
+    const candidate: DedupeCandidate = {
+      id: deterministicId,
+      date,
+      ...(time ? { time } : {}),
+      amount: absAmount,
+      note: merchant,
+    };
 
     let duplicateReason: ParsedJsonTransaction['duplicateReason'] = 'none';
-    if (
-      existingLookup.ids.has(deterministicId) ||
-      existingLookup.keys.has(dedupeKey) ||
-      (!time && existingLookup.fallbackKeys.has(fallbackKey))
-    ) {
+    let duplicateMatchType: DuplicateMatchType | undefined;
+    let duplicateOf: string | undefined;
+
+    const dupMatch = findDuplicateMatch(candidate, existingLookup.records, seenBatchRecords);
+    if (dupMatch) {
+      duplicateReason = dupMatch.reason;
+      duplicateMatchType = dupMatch.matchType;
+      duplicateOf = dupMatch.matchedLabel;
+      if (dupMatch.reason === 'already_saved') {
+        alreadySavedDuplicates += 1;
+      } else {
+        withinBatchDuplicates += 1;
+      }
+    } else if (existingLookup.ids.has(deterministicId) || existingLookup.keys.has(dedupeKey)) {
       duplicateReason = 'already_saved';
+      duplicateMatchType = existingLookup.ids.has(deterministicId) ? 'exact_id' : 'exact_timed';
+      duplicateOf = formatDuplicateMatchLabel(candidate);
       alreadySavedDuplicates += 1;
-    } else if (seenBatchKeys.has(dedupeKey)) {
-      duplicateReason = 'within_batch';
-      withinBatchDuplicates += 1;
     } else {
-      seenBatchKeys.add(dedupeKey);
+      seenBatchRecords.push(candidate);
     }
 
     const accountId = mapJsonAccountToId(accountRaw);
@@ -487,6 +645,8 @@ export function parseAndValidateJsonTransactions(
       merchant: merchant.slice(0, 200),
       bucket: isTransfer ? 'living' : deriveMoneyBucket(catMapping.group),
       duplicateReason,
+      ...(duplicateMatchType ? { duplicateMatchType } : {}),
+      ...(duplicateOf ? { duplicateOf } : {}),
       ...(currency !== 'EUR'
         ? {
             currencyWarning: isBg

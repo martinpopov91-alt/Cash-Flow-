@@ -176,6 +176,7 @@ export function TransactionsView({
   const [date, setDate] = useState<string>(() => getDefaultDateForMonth(month.monthKey));
   const [note, setNote] = useState<string>('');
   const [saving, setSaving] = useState<boolean>(false);
+  const [mobileComposerOpen, setMobileComposerOpen] = useState<boolean>(false);
 
   // Filter & sort state
   const [typeFilter, setTypeFilter] = useState<
@@ -535,9 +536,11 @@ export function TransactionsView({
     setAmountStr('');
     setDate(getDefaultDateForMonth(month.monthKey));
     setNote('');
+    setMobileComposerOpen(false);
   }
 
   function startEditing(tx: TransactionEntry) {
+    setMobileComposerOpen(true);
     setEditingTx(tx);
     setAmountStr(String(tx.amount));
     setDate(tx.date);
@@ -804,46 +807,70 @@ export function TransactionsView({
     return (
       <div
         key={tx.id}
-        className={`px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 transition-colors ${
+        className={`px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 transition-colors ${
           isEditingThis
             ? 'bg-[#E95420]/8 dark:bg-[#E95420]/15'
             : 'hover:bg-[#F7F6F5] dark:hover:bg-[#333333]'
         }`}
       >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap min-w-0">
-            {tx.isTransfer ? (
-              <ArrowLeftRight className="w-3.5 h-3.5 text-[#3584E4] shrink-0" />
-            ) : meta.mainCat ? (
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2 sm:justify-start sm:items-center min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              {tx.isTransfer ? (
+                <ArrowLeftRight className="w-3.5 h-3.5 text-[#3584E4] shrink-0" />
+              ) : meta.mainCat ? (
+                <span
+                  className="w-2.5 h-2.5 rounded-xs shrink-0"
+                  style={{ backgroundColor: meta.mainCat.color }}
+                  title={getMainCategoryName(meta.mainCat, lang)}
+                />
+              ) : null}
+
+              <p className="text-sm font-medium truncate">{meta.title}</p>
+
+              {/* Desktop inline account badge */}
               <span
-                className="w-2.5 h-2.5 rounded-xs shrink-0"
-                style={{ backgroundColor: meta.mainCat.color }}
-                title={getMainCategoryName(meta.mainCat, lang)}
-              />
-            ) : null}
+                className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium shrink-0 ${accountBadgeStyle}`}
+              >
+                {renderAccountIcon(tx.accountId, 'w-3 h-3 shrink-0')}
+                <span>
+                  {tx.isTransfer
+                    ? `${getAccountShortLabel(tx.accountId, lang)} → ${getAccountShortLabel(tx.toAccountId, lang)}`
+                    : getAccountShortLabel(tx.accountId, lang)}
+                </span>
+              </span>
 
-            <p className="text-sm font-medium truncate">{meta.title}</p>
+              {tx.isTransfer && (
+                <span className="hidden sm:inline px-1.5 py-0.5 rounded-sm bg-[#3584E4]/12 text-[#3584E4] text-[10px] font-semibold uppercase tracking-wide shrink-0">
+                  {t.txTransferBadge}
+                </span>
+              )}
+            </div>
 
-            {/* Payment Account Badge */}
+            {/* Mobile top-right amount */}
             <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium shrink-0 ${accountBadgeStyle}`}
+              className={`sm:hidden font-mono tabular-nums text-sm font-bold whitespace-nowrap shrink-0 ${
+                tx.isTransfer
+                  ? 'text-[#3584E4]'
+                  : tx.group === 'income'
+                  ? 'text-[#0E8420] dark:text-[#26A269]'
+                  : tx.group === 'savings'
+                  ? 'text-[#77216F] dark:text-[#D47CD0]'
+                  : ''
+              }`}
             >
-              {renderAccountIcon(tx.accountId, 'w-3 h-3 shrink-0')}
-              <span>
-                {tx.isTransfer
-                  ? `${getAccountShortLabel(tx.accountId, lang)} → ${getAccountShortLabel(tx.toAccountId, lang)}`
-                  : getAccountShortLabel(tx.accountId, lang)}
-              </span>
+              {tx.isTransfer
+                ? ''
+                : tx.group === 'income'
+                ? '+'
+                : tx.group === 'savings'
+                ? ''
+                : '-'}
+              {formatEUR(tx.amount, lang)}
             </span>
-
-            {tx.isTransfer && (
-              <span className="px-1.5 py-0.5 rounded-sm bg-[#3584E4]/12 text-[#3584E4] text-[10px] font-semibold uppercase tracking-wide shrink-0">
-                {t.txTransferBadge}
-              </span>
-            )}
           </div>
 
-          <p className="text-xs text-[#5E5C64] dark:text-[#9A9996] truncate mt-0.5">
+          <p className="text-xs text-[#5E5C64] dark:text-[#9A9996] truncate mt-0.5 pl-4.5 sm:pl-0">
             {sortBy === 'highest' && (
               <>
                 <span className="font-mono tabular-nums">{tx.date}</span>
@@ -864,8 +891,10 @@ export function TransactionsView({
             )}
             {!tx.isTransfer && (
               <>
-                <span>{getGroupTitle(tx.group, lang)}</span>
-                <span aria-hidden="true"> · </span>
+                <span className="hidden sm:inline">
+                  {getGroupTitle(tx.group, lang)}
+                  <span aria-hidden="true"> · </span>
+                </span>
                 <span>{getBucketLabel(txBucket)}</span>
               </>
             )}
@@ -878,69 +907,85 @@ export function TransactionsView({
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {onToggleStatus && !tx.isTransfer && (
+        <div className="flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 shrink-0 pl-4.5 sm:pl-0">
+          {/* Mobile account + transfer badge on bottom row */}
+          <div className="flex sm:hidden items-center gap-1.5 min-w-0">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium shrink-0 ${accountBadgeStyle}`}
+            >
+              {renderAccountIcon(tx.accountId, 'w-3 h-3 shrink-0')}
+              <span>
+                {tx.isTransfer
+                  ? `${getAccountShortLabel(tx.accountId, lang)} → ${getAccountShortLabel(tx.toAccountId, lang)}`
+                  : getAccountShortLabel(tx.accountId, lang)}
+              </span>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            {onToggleStatus && !tx.isTransfer && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await onToggleStatus(tx);
+                  onNotify(t.toastTxStatusToggled);
+                }}
+                className={`min-h-[34px] sm:min-h-[28px] px-2.5 py-1 rounded-lg sm:rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap cursor-pointer ${
+                  txStatus === 'cleared'
+                    ? 'border-[#0E8420]/30 bg-[#0E8420]/10 text-[#0E8420] dark:border-[#26A269]/40 dark:bg-[#26A269]/15 dark:text-[#26A269] hover:bg-[#0E8420]/20'
+                    : 'border-[#E99002]/40 bg-[#E99002]/12 text-[#B86E00] dark:border-[#F5A623]/40 dark:bg-[#F5A623]/15 dark:text-[#F5A623] hover:bg-[#E99002]/20'
+                }`}
+                title={t.forecastStatusToggleHint}
+              >
+                {txStatus === 'cleared' ? t.txStatusCleared : t.txStatusUpcoming}
+              </button>
+            )}
+
+            <span
+              className={`hidden sm:inline font-mono tabular-nums text-sm font-bold whitespace-nowrap ${
+                tx.isTransfer
+                  ? 'text-[#3584E4]'
+                  : tx.group === 'income'
+                  ? 'text-[#0E8420] dark:text-[#26A269]'
+                  : tx.group === 'savings'
+                  ? 'text-[#77216F] dark:text-[#D47CD0]'
+                  : ''
+              }`}
+            >
+              {tx.isTransfer
+                ? ''
+                : tx.group === 'income'
+                ? '+'
+                : tx.group === 'savings'
+                ? ''
+                : '-'}
+              {formatEUR(tx.amount, lang)}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => startEditing(tx)}
+              className="min-h-[38px] min-w-[38px] sm:min-h-[34px] sm:min-w-[34px] rounded-lg flex items-center justify-center text-[#77767B] hover:text-[#2B2929] dark:hover:text-white hover:bg-[#EFECE8] dark:hover:bg-[#383838] transition-colors cursor-pointer"
+              aria-label={t.txEditBtn}
+              title={t.txEditBtn}
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+
             <button
               type="button"
               onClick={async () => {
-                await onToggleStatus(tx);
-                onNotify(t.toastTxStatusToggled);
+                await onDeleteTransaction(tx);
+                if (editingTx?.id === tx.id) resetForm();
+                onNotify(t.toastEntryRemoved);
               }}
-              className={`min-h-[28px] px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap cursor-pointer ${
-                txStatus === 'cleared'
-                  ? 'border-[#0E8420]/30 bg-[#0E8420]/10 text-[#0E8420] dark:border-[#26A269]/40 dark:bg-[#26A269]/15 dark:text-[#26A269] hover:bg-[#0E8420]/20'
-                  : 'border-[#E99002]/40 bg-[#E99002]/12 text-[#B86E00] dark:border-[#F5A623]/40 dark:bg-[#F5A623]/15 dark:text-[#F5A623] hover:bg-[#E99002]/20'
-              }`}
-              title={t.forecastStatusToggleHint}
+              className="min-h-[38px] min-w-[38px] sm:min-h-[34px] sm:min-w-[34px] rounded-lg flex items-center justify-center text-[#77767B] hover:text-[#C7162B] dark:hover:text-[#FF7B89] hover:bg-[#EFECE8] dark:hover:bg-[#383838] transition-colors cursor-pointer"
+              aria-label={t.deleteConfirm}
+              title={t.deleteConfirm}
             >
-              {txStatus === 'cleared' ? t.txStatusCleared : t.txStatusUpcoming}
+              <Trash2 className="w-3.5 h-3.5" />
             </button>
-          )}
-
-          <span
-            className={`font-mono tabular-nums text-sm font-bold whitespace-nowrap ${
-              tx.isTransfer
-                ? 'text-[#3584E4]'
-                : tx.group === 'income'
-                ? 'text-[#0E8420] dark:text-[#26A269]'
-                : tx.group === 'savings'
-                ? 'text-[#77216F] dark:text-[#D47CD0]'
-                : ''
-            }`}
-          >
-            {tx.isTransfer
-              ? ''
-              : tx.group === 'income'
-              ? '+'
-              : tx.group === 'savings'
-              ? ''
-              : '-'}
-            {formatEUR(tx.amount, lang)}
-          </span>
-
-          <button
-            type="button"
-            onClick={() => startEditing(tx)}
-            className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center text-[#77767B] hover:text-[#2B2929] dark:hover:text-white hover:bg-[#EFECE8] dark:hover:bg-[#383838] transition-colors cursor-pointer"
-            aria-label={t.txEditBtn}
-            title={t.txEditBtn}
-          >
-            <Pencil className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={async () => {
-              await onDeleteTransaction(tx);
-              if (editingTx?.id === tx.id) resetForm();
-              onNotify(t.toastEntryRemoved);
-            }}
-            className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center text-[#77767B] hover:text-[#C7162B] dark:hover:text-[#FF7B89] hover:bg-[#EFECE8] dark:hover:bg-[#383838] transition-colors cursor-pointer"
-            aria-label={t.deleteConfirm}
-            title={t.deleteConfirm}
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          </div>
         </div>
       </div>
     );
@@ -997,63 +1042,63 @@ export function TransactionsView({
         </div>
       </section>
 
-      {/* 4-Column Summary KPI Strip (Transfers excluded) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-5">
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC]">
+      {/* 4-Column Summary KPI Strip (2x2 compact on mobile, 4-col on xl+) */}
+      <section className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-3.5 sm:p-5 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 mb-1.5 sm:mb-2">
+            <span className="text-[11px] sm:text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] truncate">
               {t.txDailyIncome}
             </span>
-            <ArrowUpRight className="w-4 h-4 text-[#0E8420] dark:text-[#26A269] shrink-0" />
+            <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0E8420] dark:text-[#26A269] shrink-0" />
           </div>
-          <p className="font-mono tabular-nums text-2xl font-bold tracking-tight text-[#0E8420] dark:text-[#26A269]">
+          <p className="font-mono tabular-nums text-lg sm:text-2xl font-bold tracking-tight text-[#0E8420] dark:text-[#26A269] truncate">
             +{formatEUR(summary.income, lang)}
           </p>
-          <p className="mt-2 pt-2 border-t border-[#F0EDE9] dark:border-[#3A3A3A] text-xs text-[#5E5C64] dark:text-[#9A9996] font-mono tabular-nums">
+          <p className="mt-1.5 sm:mt-2 pt-1.5 sm:pt-2 border-t border-[#F0EDE9] dark:border-[#3A3A3A] text-[11px] sm:text-xs text-[#5E5C64] dark:text-[#9A9996] font-mono tabular-nums">
             {summary.incomeCount}{' '}
             {summary.incomeCount === 1 ? t.txEntrySingular : t.txEntriesCount}
           </p>
         </div>
 
-        <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-5">
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC]">
+        <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-3.5 sm:p-5 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 mb-1.5 sm:mb-2">
+            <span className="text-[11px] sm:text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] truncate">
               {t.txDailyExpenses}
             </span>
-            <ArrowDownRight className="w-4 h-4 text-[#E95420] shrink-0" />
+            <ArrowDownRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#E95420] shrink-0" />
           </div>
-          <p className="font-mono tabular-nums text-2xl font-bold tracking-tight">
+          <p className="font-mono tabular-nums text-lg sm:text-2xl font-bold tracking-tight truncate">
             {formatEUR(summary.totalExpenses, lang)}
           </p>
-          <p className="mt-2 pt-2 border-t border-[#F0EDE9] dark:border-[#3A3A3A] text-xs text-[#5E5C64] dark:text-[#9A9996] font-mono tabular-nums truncate">
-            {t.groupBills}: {formatEUR(summary.bills, lang)} · {t.groupVariable}:{' '}
-            {formatEUR(summary.variable, lang)}
+          <p className="mt-1.5 sm:mt-2 pt-1.5 sm:pt-2 border-t border-[#F0EDE9] dark:border-[#3A3A3A] text-[11px] sm:text-xs text-[#5E5C64] dark:text-[#9A9996] font-mono tabular-nums truncate">
+            {summary.expenseCount}{' '}
+            {summary.expenseCount === 1 ? t.txEntrySingular : t.txEntriesCount}
           </p>
         </div>
 
-        <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-5">
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC]">
+        <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-3.5 sm:p-5 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 mb-1.5 sm:mb-2">
+            <span className="text-[11px] sm:text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] truncate">
               {t.txVaultDeposits}
             </span>
-            <PiggyBank className="w-4 h-4 text-[#77216F] dark:text-[#D47CD0] shrink-0" />
+            <PiggyBank className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#77216F] dark:text-[#D47CD0] shrink-0" />
           </div>
-          <p className="font-mono tabular-nums text-2xl font-bold tracking-tight text-[#77216F] dark:text-[#D47CD0]">
+          <p className="font-mono tabular-nums text-lg sm:text-2xl font-bold tracking-tight text-[#77216F] dark:text-[#D47CD0] truncate">
             {formatEUR(summary.savings, lang)}
           </p>
-          <p className="mt-2 pt-2 border-t border-[#F0EDE9] dark:border-[#3A3A3A] text-xs text-[#5E5C64] dark:text-[#9A9996] font-mono tabular-nums">
+          <p className="mt-1.5 sm:mt-2 pt-1.5 sm:pt-2 border-t border-[#F0EDE9] dark:border-[#3A3A3A] text-[11px] sm:text-xs text-[#5E5C64] dark:text-[#9A9996] font-mono tabular-nums">
             {summary.savingsCount}{' '}
             {summary.savingsCount === 1 ? t.txEntrySingular : t.txEntriesCount}
           </p>
         </div>
 
-        <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-5">
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC]">
+        <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-3.5 sm:p-5 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 mb-1.5 sm:mb-2">
+            <span className="text-[11px] sm:text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC] truncate">
               {t.txNetFlow}
             </span>
             <span
-              className={`text-xs font-bold ${
+              className={`text-[11px] sm:text-xs font-bold shrink-0 ${
                 summary.net < 0
                   ? 'text-[#C7162B] dark:text-[#FF7B89]'
                   : 'text-[#0E8420] dark:text-[#26A269]'
@@ -1063,37 +1108,58 @@ export function TransactionsView({
             </span>
           </div>
           <p
-            className={`font-mono tabular-nums text-2xl font-bold tracking-tight ${
+            className={`font-mono tabular-nums text-lg sm:text-2xl font-bold tracking-tight truncate ${
               summary.net < 0 ? 'text-[#C7162B] dark:text-[#FF7B89]' : ''
             }`}
           >
             {formatEUR(summary.net, lang)}
           </p>
-          <p className="mt-2 pt-2 border-t border-[#F0EDE9] dark:border-[#3A3A3A] text-xs text-[#5E5C64] dark:text-[#9A9996]">
+          <p className="mt-1.5 sm:mt-2 pt-1.5 sm:pt-2 border-t border-[#F0EDE9] dark:border-[#3A3A3A] text-[11px] sm:text-xs text-[#5E5C64] dark:text-[#9A9996] truncate">
             {formatMonthTitle(month.monthKey, lang)}
           </p>
         </div>
       </section>
 
-      {/* Main Split: Left Composer Window + Right Daily Grouped Timeline */}
-      <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      {/* Main Split: Left Composer Window (collapsible on mobile/tablet) + Right Daily Grouped Timeline */}
+      <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6 items-start">
         {/* Left Composer Card */}
         <div className="xl:col-span-4 bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl overflow-hidden">
-          <div className="bg-[#F7F6F5] dark:bg-[#242424] border-b border-[#DEDAD6] dark:border-[#3D3D3D] px-5 py-3.5 flex items-center justify-between gap-2">
+          <div className="bg-[#F7F6F5] dark:bg-[#242424] border-b border-[#DEDAD6] dark:border-[#3D3D3D] px-4 sm:px-5 py-3 flex items-center justify-between gap-2">
             <h3 className="font-display text-sm font-bold">
               {editingTx ? t.txEditTitle : t.txAddTitle}
             </h3>
-            {editingTx && (
+            <div className="flex items-center gap-2">
+              {editingTx && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="text-xs text-[#5E5C64] hover:text-[#2B2929] dark:text-[#9A9996] dark:hover:text-white flex items-center gap-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>{t.cancel}</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={resetForm}
-                className="text-xs text-[#5E5C64] hover:text-[#2B2929] dark:text-[#9A9996] dark:hover:text-white flex items-center gap-1 cursor-pointer"
+                onClick={() => setMobileComposerOpen((prev) => !prev)}
+                className="xl:hidden min-h-[36px] px-3 rounded-lg bg-[#E95420] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
               >
-                <X className="w-3.5 h-3.5" />
-                <span>{t.cancel}</span>
+                {mobileComposerOpen ? (
+                  <>
+                    <X className="w-3.5 h-3.5" />
+                    <span>{t.txHideComposer}</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{t.txShowComposer}</span>
+                  </>
+                )}
               </button>
-            )}
+            </div>
           </div>
+
+          <div className={mobileComposerOpen ? 'block' : 'hidden xl:block'}>
 
           <form onSubmit={handleSubmit} className="p-5 space-y-4">
             {/* Primary 3-Tab Mode Selector: Expense | Income | Transfer */}
@@ -1614,22 +1680,23 @@ export function TransactionsView({
               <span>{saving ? t.saving : editingTx ? t.txUpdateBtn : t.saveEntry}</span>
             </button>
           </form>
+          </div>
         </div>
 
         {/* Right Daily Activity Timeline Window */}
         <div className="xl:col-span-8 bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl overflow-hidden">
           {/* Toolbar */}
           <div className="bg-[#F7F6F5] dark:bg-[#242424] border-b border-[#DEDAD6] dark:border-[#3D3D3D] px-4 sm:px-5 py-3 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 min-w-0">
                 {/* Type Filter */}
-                <div className="flex items-center p-0.5 rounded-lg bg-[#E6E3DF] dark:bg-[#1B1B1B] overflow-x-auto">
+                <div className="flex items-center p-0.5 rounded-lg bg-[#E6E3DF] dark:bg-[#1B1B1B] overflow-x-auto scrollbar-none flex-nowrap">
                   {(['all', 'expenses', 'income', 'savings', 'transfer'] as const).map((key) => (
                     <button
                       key={key}
                       type="button"
                       onClick={() => setTypeFilter(key)}
-                      className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`min-h-[34px] sm:min-h-[28px] px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         typeFilter === key
                           ? 'bg-white dark:bg-[#383838] text-[#2B2929] dark:text-white shadow-xs'
                           : 'text-[#5E5C64] dark:text-[#9A9996]'
@@ -1649,7 +1716,7 @@ export function TransactionsView({
                 </div>
 
                 {/* Account Filter */}
-                <div className="flex items-center p-0.5 rounded-lg bg-[#E6E3DF] dark:bg-[#1B1B1B] overflow-x-auto">
+                <div className="flex items-center p-0.5 rounded-lg bg-[#E6E3DF] dark:bg-[#1B1B1B] overflow-x-auto scrollbar-none flex-nowrap">
                   {(
                     [
                       { key: 'all', label: t.txFilterAll },
@@ -1662,7 +1729,7 @@ export function TransactionsView({
                       key={opt.key}
                       type="button"
                       onClick={() => setAccountFilter(opt.key)}
-                      className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`min-h-[34px] sm:min-h-[28px] px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         accountFilter === opt.key
                           ? 'bg-white dark:bg-[#383838] text-[#E95420] shadow-xs'
                           : 'text-[#5E5C64] dark:text-[#9A9996]'
@@ -1758,8 +1825,11 @@ export function TransactionsView({
               </p>
               <button
                 type="button"
-                onClick={() => searchInputRef.current?.focus()}
-                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#E95420] hover:bg-[#D34615] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                onClick={() => {
+                  setMobileComposerOpen(true);
+                  requestAnimationFrame(() => searchInputRef.current?.focus());
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-lg bg-[#E95420] hover:bg-[#D34615] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{t.txLogFirstBtn}</span>

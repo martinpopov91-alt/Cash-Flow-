@@ -218,11 +218,11 @@ export function CashFlowForecastSection({
       </div>
 
       {/* Top Forecast Grid: Hero + Waterfall + Bucket Bars */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
         {/* Left Column: Hero Safe-to-Spend + Bucket Progress Bars */}
-        <div className="lg:col-span-7 flex flex-col gap-5">
+        <div className="lg:col-span-7 flex flex-col gap-4 sm:gap-5">
           {/* Hero Card: Remaining to Live With (Safe-to-Spend) */}
-          <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl p-4 sm:p-6 flex flex-col justify-between gap-3.5 sm:gap-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC]">
@@ -289,14 +289,14 @@ export function CashFlowForecastSection({
 
           {/* Bucket Progress Bars Window */}
           <div className="bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl overflow-hidden flex-1 flex flex-col">
-            <div className="bg-[#F7F6F5] dark:bg-[#242424] border-b border-[#DEDAD6] dark:border-[#3D3D3D] px-5 py-3 flex items-center justify-between gap-2">
+            <div className="bg-[#F7F6F5] dark:bg-[#242424] border-b border-[#DEDAD6] dark:border-[#3D3D3D] px-4 sm:px-5 py-3 flex items-center justify-between gap-2">
               <h3 className="font-display text-sm font-bold">{t.forecastBucketsTitle}</h3>
-              <span className="text-[11px] font-mono tabular-nums text-[#5E5C64] dark:text-[#9A9996]">
+              <span className="text-[11px] font-mono tabular-nums text-[#5E5C64] dark:text-[#9A9996] shrink-0">
                 {t.forecastBucketsPool}: {formatEUR(forecast.buckets.totalAllocatedPool, lang)}
               </span>
             </div>
 
-            <div className="p-5 space-y-4 my-auto">
+            <div className="p-4 sm:p-5 space-y-4 my-auto">
               {/* Combined Stacked Allocation Bar */}
               <div className="h-3 w-full rounded-full bg-[#ECE9E6] dark:bg-[#1B1B1B] overflow-hidden flex">
                 {forecast.buckets.livingSharePct > 0 && (
@@ -414,16 +414,16 @@ export function CashFlowForecastSection({
 
         {/* Right Column: Step-by-Step Cash Flow Waterfall Breakdown */}
         <div className="lg:col-span-5 bg-white dark:bg-[#2C2C2C] border border-[#DEDAD6] dark:border-[#3D3D3D] rounded-xl overflow-hidden flex flex-col">
-          <div className="bg-[#F7F6F5] dark:bg-[#242424] border-b border-[#DEDAD6] dark:border-[#3D3D3D] px-5 py-3 flex items-center justify-between gap-2">
+          <div className="bg-[#F7F6F5] dark:bg-[#242424] border-b border-[#DEDAD6] dark:border-[#3D3D3D] px-4 sm:px-5 py-3 flex items-center justify-between gap-2">
             <h3 className="font-display text-sm font-bold">{t.forecastWaterfallTitle}</h3>
             <span className="text-[11px] font-mono tabular-nums text-[#5E5C64] dark:text-[#9A9996]">
               EUR
             </span>
           </div>
 
-          <div className="p-5 flex-1 flex flex-col justify-between divide-y divide-[#ECE9E6] dark:divide-[#3A3A3A]">
+          <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between divide-y divide-[#ECE9E6] dark:divide-[#3A3A3A]">
             {/* 1. Liquid Cash (Debit Card + Cash) */}
-            <div className="pb-3 flex items-start justify-between gap-3">
+            <div className="pb-2.5 sm:pb-3 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-medium">{t.accountsLiquidCashLabel}</p>
                 <p className="text-[11px] text-[#5E5C64] dark:text-[#9A9996] mt-0.5">
@@ -436,7 +436,7 @@ export function CashFlowForecastSection({
             </div>
 
             {/* 2. (−) Credit Card Debt to Cover */}
-            <div className="py-3 flex items-center justify-between gap-3">
+            <div className="py-2.5 sm:py-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-5 h-5 rounded-md bg-[#C7162B]/10 dark:bg-[#FF7B89]/15 text-[#C7162B] dark:text-[#FF7B89] font-mono font-bold text-xs flex items-center justify-center shrink-0">
                   −
@@ -455,7 +455,7 @@ export function CashFlowForecastSection({
             </div>
 
             {/* Intermediate: Net Real Cash */}
-            <div className="py-2.5 flex items-center justify-between gap-3 bg-[#FAF9F8] dark:bg-[#242424] -mx-5 px-5">
+            <div className="py-2.5 flex items-center justify-between gap-3 bg-[#FAF9F8] dark:bg-[#242424] -mx-4 sm:-mx-5 px-4 sm:px-5">
               <span className="text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC]">
                 {t.forecastNetWorthRow}
               </span>
@@ -465,7 +465,7 @@ export function CashFlowForecastSection({
             </div>
 
             {/* 3. (+) Expected Income (Upcoming) */}
-            <div className="py-3 flex items-center justify-between gap-3">
+            <div className="py-2.5 sm:py-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-5 h-5 rounded-md bg-[#0E8420]/10 dark:bg-[#26A269]/15 text-[#0E8420] dark:text-[#26A269] font-mono font-bold text-xs flex items-center justify-center shrink-0">
                   +
@@ -478,7 +478,7 @@ export function CashFlowForecastSection({
             </div>
 
             {/* 4. (−) Upcoming Bills & Fixed Costs */}
-            <div className="py-3 flex items-center justify-between gap-3">
+            <div className="py-2.5 sm:py-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-5 h-5 rounded-md bg-[#E95420]/10 text-[#E95420] font-mono font-bold text-xs flex items-center justify-center shrink-0">
                   −
@@ -491,7 +491,7 @@ export function CashFlowForecastSection({
             </div>
 
             {/* Intermediate: Projected End-of-Month Balance */}
-            <div className="py-2.5 flex items-center justify-between gap-3 bg-[#FAF9F8] dark:bg-[#242424] -mx-5 px-5">
+            <div className="py-2.5 flex items-center justify-between gap-3 bg-[#FAF9F8] dark:bg-[#242424] -mx-4 sm:-mx-5 px-4 sm:px-5">
               <span className="text-xs font-medium text-[#5E5C64] dark:text-[#C0BFBC]">
                 {t.forecastProjectedBeforeSavings}
               </span>
@@ -578,29 +578,55 @@ export function CashFlowForecastSection({
             return (
               <div
                 key={tx.id}
-                className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 hover:bg-[#F7F6F5] dark:hover:bg-[#333333] transition-colors"
+                className="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 hover:bg-[#F7F6F5] dark:hover:bg-[#333333] transition-colors"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  {tx.isTransfer ? (
-                    <ArrowLeftRight className="w-4 h-4 text-[#3584E4] shrink-0" />
-                  ) : tx.group === 'income' ? (
-                    <ArrowUpRight className="w-4 h-4 text-[#0E8420] dark:text-[#26A269] shrink-0" />
-                  ) : (
-                    <ArrowDownRight className="w-4 h-4 text-[#E95420] shrink-0" />
-                  )}
+                <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0">
+                  <div className="mt-1 sm:mt-0 shrink-0">
+                    {tx.isTransfer ? (
+                      <ArrowLeftRight className="w-4 h-4 text-[#3584E4]" />
+                    ) : tx.group === 'income' ? (
+                      <ArrowUpRight className="w-4 h-4 text-[#0E8420] dark:text-[#26A269]" />
+                    ) : (
+                      <ArrowDownRight className="w-4 h-4 text-[#E95420]" />
+                    )}
+                  </div>
 
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 min-w-0">
-                      {!tx.isTransfer && display.mainCat && (
-                        <span
-                          className="w-2.5 h-2.5 rounded-xs shrink-0"
-                          style={{ backgroundColor: display.mainCat.color }}
-                          title={getMainCategoryName(display.mainCat, lang)}
-                        />
-                      )}
-                      <p className="text-sm font-medium truncate">{display.title}</p>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2 sm:justify-start min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {!tx.isTransfer && display.mainCat && (
+                          <span
+                            className="w-2.5 h-2.5 rounded-xs shrink-0"
+                            style={{ backgroundColor: display.mainCat.color }}
+                            title={getMainCategoryName(display.mainCat, lang)}
+                          />
+                        )}
+                        <p className="text-sm font-medium truncate">{display.title}</p>
+                      </div>
+
+                      <span
+                        className={`sm:hidden font-mono tabular-nums text-sm font-bold whitespace-nowrap shrink-0 ${
+                          tx.isTransfer
+                            ? 'text-[#3584E4]'
+                            : tx.group === 'income'
+                            ? 'text-[#0E8420] dark:text-[#26A269]'
+                            : tx.group === 'savings'
+                            ? 'text-[#77216F] dark:text-[#D47CD0]'
+                            : ''
+                        }`}
+                      >
+                        {tx.isTransfer
+                          ? ''
+                          : tx.group === 'income'
+                          ? '+'
+                          : tx.group === 'savings'
+                          ? ''
+                          : '−'}
+                        {formatEUR(tx.amount, lang)}
+                      </span>
                     </div>
-                    <p className="text-xs text-[#5E5C64] dark:text-[#9A9996] truncate">
+
+                    <p className="text-xs text-[#5E5C64] dark:text-[#9A9996] truncate mt-0.5">
                       <span className="font-mono tabular-nums">{tx.date}</span>
                       <span aria-hidden="true"> · </span>
                       {tx.isTransfer ? (
@@ -613,8 +639,10 @@ export function CashFlowForecastSection({
                           <span>{getAccountShortLabel(tx.accountId, lang)}</span>
                           <span aria-hidden="true"> · </span>
                           <span>{getBucketLabel(txBucket)}</span>
-                          <span aria-hidden="true"> · </span>
-                          <span>{getGroupTitle(tx.group, lang)}</span>
+                          <span className="hidden sm:inline">
+                            <span aria-hidden="true"> · </span>
+                            {getGroupTitle(tx.group, lang)}
+                          </span>
                         </>
                       )}
                       {tx.note ? (
@@ -627,9 +655,9 @@ export function CashFlowForecastSection({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex items-center justify-end gap-2.5 shrink-0 pl-6 sm:pl-0">
                   <span
-                    className={`font-mono tabular-nums text-sm font-bold whitespace-nowrap ${
+                    className={`hidden sm:inline font-mono tabular-nums text-sm font-bold whitespace-nowrap ${
                       tx.isTransfer
                         ? 'text-[#3584E4]'
                         : tx.group === 'income'
@@ -653,7 +681,7 @@ export function CashFlowForecastSection({
                     type="button"
                     disabled={isToggling}
                     onClick={() => handleToggleRowStatus(tx)}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-md border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer ${
+                    className={`min-h-[36px] sm:min-h-[32px] px-3 sm:px-2.5 py-1 rounded-lg sm:rounded-md border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer ${
                       txStatus === 'cleared'
                         ? 'border-[#0E8420]/30 bg-[#0E8420]/10 text-[#0E8420] dark:border-[#26A269]/40 dark:bg-[#26A269]/15 dark:text-[#26A269] hover:bg-[#0E8420]/20'
                         : 'border-[#E99002]/40 bg-[#E99002]/12 text-[#B86E00] dark:border-[#F5A623]/40 dark:bg-[#F5A623]/15 dark:text-[#F5A623] hover:bg-[#E99002]/20'

@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  Ban,
   Check,
+  Copy,
   FileJson,
   Upload,
   X,
@@ -209,6 +211,7 @@ export function JsonImportModal({
       ids: new Set(),
       keys: new Set(),
       fallbackKeys: new Set(),
+      records: [],
     });
 
     if (initialParse.syntaxError) {
@@ -251,7 +254,7 @@ export function JsonImportModal({
   function toggleRow(idx: number) {
     setRows((prev) =>
       prev.map((r, i) =>
-        i === idx && r.duplicateReason !== 'already_saved'
+        i === idx && r.duplicateReason === 'none'
           ? { ...r, selected: !r.selected }
           : r
       )
@@ -323,11 +326,12 @@ export function JsonImportModal({
   }
 
   async function handleSaveSelected() {
-    if (selectedRows.length === 0 || saving) return;
+    const safeSelectedRows = selectedRows.filter((r) => r.duplicateReason === 'none');
+    if (safeSelectedRows.length === 0 || saving) return;
     setSaving(true);
     try {
       const byMonth = new Map<string, TransactionPayloadInput[]>();
-      for (const row of selectedRows) {
+      for (const row of safeSelectedRows) {
         const list = byMonth.get(row.monthKey) || [];
         const payload: TransactionPayloadInput = row.isTransfer
           ? {
@@ -662,6 +666,24 @@ export function JsonImportModal({
                 )}
               </div>
 
+              {(alreadySavedDupCount > 0 || withinBatchDupCount > 0) && (
+                <div className="rounded-lg border border-[#E99002]/40 bg-[#FFF7E8] dark:bg-[#2B2418] px-3.5 py-2.5 text-xs text-[#8A5200] dark:text-[#F8C15C] flex items-start gap-2.5">
+                  <Copy className="w-4 h-4 shrink-0 mt-0.5 text-[#D98200] dark:text-[#F5A623]" />
+                  <div className="min-w-0 leading-relaxed">
+                    <p className="font-semibold">
+                      {isBg
+                        ? `Открити са ${alreadySavedDupCount + withinBatchDupCount} дублирани записа — отбелязани са и няма да бъдат добавени.`
+                        : `Found ${alreadySavedDupCount + withinBatchDupCount} duplicate entries — flagged and will not be added.`}
+                    </p>
+                    <p className="text-[11px] opacity-90 mt-0.5">
+                      {isBg
+                        ? `${alreadySavedDupCount > 0 ? `${alreadySavedDupCount} вече съществуват в приложението` : ''}${alreadySavedDupCount > 0 && withinBatchDupCount > 0 ? ' · ' : ''}${withinBatchDupCount > 0 ? `${withinBatchDupCount} се повтарят вътре в JSON файла (запазва се само първият)` : ''}`
+                        : `${alreadySavedDupCount > 0 ? `${alreadySavedDupCount} already saved in your records` : ''}${alreadySavedDupCount > 0 && withinBatchDupCount > 0 ? ' · ' : ''}${withinBatchDupCount > 0 ? `${withinBatchDupCount} repeated inside the JSON file (only the first is kept)` : ''}`}
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {validationErrors.length > 0 && showErrors && (
                 <div className="rounded-lg border border-[#C7162B]/30 bg-[#C7162B]/8 px-3 py-2 max-h-28 overflow-y-auto text-[11px] text-[#C7162B] dark:text-[#FF7B89] space-y-1">
                   {validationErrors.map((err) => (
@@ -679,6 +701,8 @@ export function JsonImportModal({
                 const realIdx = rows.indexOf(row);
                 const isAlreadySaved = row.duplicateReason === 'already_saved';
                 const isBatchDup = row.duplicateReason === 'within_batch';
+                const isDuplicate = isAlreadySaved || isBatchDup;
+                const isFuzzy = row.duplicateMatchType === 'fuzzy_merchant';
                 const selectValue = row.isTransfer
                   ? row.toAccountId === ACCOUNT_ID_CREDIT
                     ? '__transfer_credit'
@@ -692,9 +716,9 @@ export function JsonImportModal({
                     key={`${row.deterministicId}_${realIdx}`}
                     className={`px-4 sm:px-5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 ${
                       isAlreadySaved
-                        ? 'opacity-50 bg-[#FAF9F8] dark:bg-[#232323]'
-                        : isBatchDup && !row.selected
-                        ? 'opacity-65 bg-[#FFFBF2] dark:bg-[#28241C]'
+                        ? 'opacity-65 bg-[#F4F7F4] dark:bg-[#212622] border-l-4 border-l-[#0E8420]/60'
+                        : isBatchDup
+                        ? 'opacity-75 bg-[#FFF7E8] dark:bg-[#2B2418] border-l-4 border-l-[#E99002]'
                         : row.selected
                         ? 'bg-white dark:bg-[#2C2C2C]'
                         : 'opacity-65 bg-[#FAF9F8] dark:bg-[#252525]'
@@ -703,34 +727,61 @@ export function JsonImportModal({
                     <div className="flex items-start gap-3 min-w-0">
                       <button
                         type="button"
-                        disabled={isAlreadySaved}
+                        disabled={isDuplicate}
                         onClick={() => toggleRow(realIdx)}
+                        title={
+                          isDuplicate
+                            ? isBg
+                              ? 'Дублиран запис — пропуснат автоматично'
+                              : 'Duplicate record — skipped automatically'
+                            : undefined
+                        }
                         className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed ${
-                          row.selected || isAlreadySaved
+                          isAlreadySaved
+                            ? 'bg-[#0E8420]/15 border-[#0E8420]/40 text-[#0E8420] dark:text-[#26A269]'
+                            : isBatchDup
+                            ? 'bg-[#E99002]/15 border-[#E99002]/50 text-[#B86E00] dark:text-[#F5A623]'
+                            : row.selected
                             ? 'bg-[#E95420] border-[#E95420] text-white'
                             : 'border-[#C7C2BD] dark:border-[#555555] bg-white dark:bg-[#1B1B1B]'
                         }`}
                         aria-label={row.merchant}
                       >
-                        {(row.selected || isAlreadySaved) && <Check className="w-3.5 h-3.5" />}
+                        {isAlreadySaved ? (
+                          <Ban className="w-3 h-3" />
+                        ) : isBatchDup ? (
+                          <Copy className="w-3 h-3" />
+                        ) : (
+                          row.selected && <Check className="w-3.5 h-3.5" />
+                        )}
                       </button>
 
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-medium truncate">{row.merchant}</span>
+                          <span
+                            className={`text-sm font-medium truncate ${
+                              isDuplicate ? 'line-through opacity-75' : ''
+                            }`}
+                          >
+                            {row.merchant}
+                          </span>
                           <span className="px-1.5 py-0.5 rounded-sm border border-[#DEDAD6] dark:border-[#3D3D3D] bg-[#F5F3F1] dark:bg-[#1E1E1E] text-[10px] font-medium">
                             {row.isTransfer
                               ? `${getAccountShortLabel(row.accountId, lang)} → ${getAccountShortLabel(row.toAccountId, lang)}`
                               : getAccountShortLabel(row.accountId, lang)}
                           </span>
                           {isAlreadySaved && (
-                            <span className="px-1.5 py-0.5 rounded-sm bg-[#0E8420]/12 text-[#0E8420] dark:bg-[#26A269]/20 dark:text-[#26A269] text-[10px] font-semibold">
-                              {isBg ? 'Вече записана' : 'Already saved'}
+                            <span className="px-1.5 py-0.5 rounded-sm bg-[#0E8420]/15 text-[#0E8420] dark:bg-[#26A269]/20 dark:text-[#26A269] text-[10px] font-semibold">
+                              {isBg
+                                ? `Вече записана · Пропусната${isFuzzy ? ' (подобно име)' : ''}`
+                                : `Already saved · Skipped${isFuzzy ? ' (similar merchant)' : ''}`}
                             </span>
                           )}
                           {isBatchDup && (
-                            <span className="px-1.5 py-0.5 rounded-sm bg-[#E99002]/15 text-[#B86E00] dark:bg-[#F5A623]/20 dark:text-[#F5A623] text-[10px] font-semibold">
-                              {isBg ? 'Дубликат в JSON' : 'Duplicate in JSON'}
+                            <span className="px-1.5 py-0.5 rounded-sm bg-[#E99002]/20 text-[#9A5B00] dark:bg-[#F5A623]/20 dark:text-[#F5A623] text-[10px] font-semibold">
+                              {isBg
+                                ? `Дубликат в JSON · Пропусната${isFuzzy ? ' (подобно име)' : ''}`
+                                : `Duplicate in JSON · Skipped${isFuzzy ? ' (similar merchant)' : ''}`}
                             </span>
                           )}
                           {row.currencyWarning && (
@@ -746,13 +797,19 @@ export function JsonImportModal({
                           </span>
                           <span className="font-sans">· {row.rawCategory}</span>
                         </div>
+                        {isDuplicate && row.duplicateOf && (
+                          <p className="text-[11px] text-[#7A5008] dark:text-[#E8BA67] mt-0.5 truncate">
+                            {isBg ? 'Съвпада с: ' : 'Matches: '}
+                            <span className="font-mono tabular-nums">{row.duplicateOf}</span>
+                          </p>
+                        )}
                       </div>
                     </div>
 
                     <div className="flex items-center justify-between lg:justify-end gap-3 pl-8 lg:pl-0 shrink-0">
                       <select
                         value={selectValue}
-                        disabled={isAlreadySaved}
+                        disabled={isDuplicate}
                         onChange={(e) => updateRowCategory(realIdx, e.target.value)}
                         aria-label={row.merchant}
                         className="min-h-[34px] max-w-[235px] px-2.5 rounded-lg border border-[#DEDAD6] dark:border-[#3D3D3D] bg-[#F7F6F5] dark:bg-[#1B1B1B] text-xs focus:outline-none focus:ring-2 focus:ring-[#E95420] disabled:opacity-60"
@@ -786,7 +843,9 @@ export function JsonImportModal({
 
                       <span
                         className={`font-mono tabular-nums text-sm font-bold whitespace-nowrap min-w-[82px] text-right ${
-                          row.isTransfer
+                          isDuplicate
+                            ? 'line-through opacity-60'
+                            : row.isTransfer
                             ? 'text-[#3584E4]'
                             : row.type === 'income'
                             ? 'text-[#0E8420] dark:text-[#26A269]'
@@ -814,8 +873,8 @@ export function JsonImportModal({
             <div className="bg-[#F7F6F5] dark:bg-[#242424] border-t border-[#DEDAD6] dark:border-[#3D3D3D] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
               <p className="text-[11px] text-[#5E5C64] dark:text-[#9A9996]">
                 {isBg
-                  ? `Детерминистични ID и автоматична защита от дубликати · ${selectedRows.length} избрани`
-                  : `Deterministic IDs & automatic duplicate protection · ${selectedRows.length} selected`}
+                  ? `${selectedRows.length} за импорт${alreadySavedDupCount + withinBatchDupCount > 0 ? ` · ${alreadySavedDupCount + withinBatchDupCount} пропуснати дубликата` : ''}`
+                  : `${selectedRows.length} to import${alreadySavedDupCount + withinBatchDupCount > 0 ? ` · ${alreadySavedDupCount + withinBatchDupCount} duplicate(s) skipped` : ''}`}
               </p>
 
               <div className="flex items-center gap-2 ml-auto">
